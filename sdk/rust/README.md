@@ -6,7 +6,7 @@ Source modules separate shared types (`models.rs`), configuration (`builder.rs`)
 
 ## Use a release archive
 
-Requires Rust 1.89+. Archives will be published on [GitHub Releases](https://github.com/ByteBaker/partly/releases). Once available, extract the single `partly-rust` `.crate` archive into `third_party`, then use:
+Requires Rust 1.100.0+. Archives will be published on [GitHub Releases](https://github.com/ByteBaker/partly/releases). Once available, extract the single `partly-rust` `.crate` archive into `third_party`, then use:
 
 ```toml
 [dependencies]

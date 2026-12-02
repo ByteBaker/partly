@@ -5,6 +5,7 @@
 name = "partly-sdk-contract"
 version = "0.0.0"
 edition = "2021"
+rust-version.workspace = true
 publish = false
 
 # The driver must build separately while sdk/rust is still missing.

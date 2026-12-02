@@ -11,7 +11,7 @@ Self-hosted feature flags in one Rust executable, with a dashboard and SQLite. N
 
 ## Build locally
 
-Requires Rust 1.89+, a C compiler, and [Task](https://taskfile.dev/docs/installation). The compiled server needs none of these tools.
+Requires Rust 1.100.0+, a C compiler, and [Task](https://taskfile.dev/docs/installation). The compiled server needs none of these tools.
 
 ```sh
 task build:server

@@ -3,6 +3,7 @@
 
 # Build inputs can execute code during CI; review them with the workflows.
 /.github/ @ByteBaker
+/.cargo/ @ByteBaker
 /scripts/ @ByteBaker
 /config/ @ByteBaker
 /Taskfile.yml @ByteBaker

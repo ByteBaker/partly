@@ -10,7 +10,7 @@ publish = true
 license = "Apache-2.0"
 description = "Async policy downloads and local feature flag evaluation for Partly"
 readme = "README.md"
-rust-version = "1.89"
+rust-version.workspace = true
 
 [lib]
 name = "partly"
@@ -29,7 +29,7 @@ regex = "1.13.1"
 regex-syntax = "0.8.11"
 utoipa = { version = "6.0.0", optional = true }
 reqwest = { version = "0.12.28", optional = true, default-features = false, features = ["rustls-tls-webpki-roots"] }
-url = { version = "2.5.8", optional = true }
+url = { version = "2.5.9", optional = true }
 tokio = { version = "1", optional = true, features = ["rt", "sync", "time", "macros"] }
 open-feature = { version = "0.3.0", optional = true }
 async-trait = { version = "0.1", optional = true }

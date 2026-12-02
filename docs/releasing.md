@@ -31,9 +31,13 @@ This candidate includes individual accounts, environment permissions, and named 
 
 ## Build and verify
 
+All Rust packages share MSRV **1.100.0** from the root `Cargo.toml`; CI uses the same compiler.
+
+[Cargo’s dependency cooldown](https://doc.rust-lang.org/cargo/reference/config.html#registryglobal-min-publish-age) is set to **7 days** in `.cargo/config.toml`. It applies when resolving new registry versions with publication timestamps. Existing locked versions and `cargo install` are exempt; vulnerability scans remain required.
+
 Use Task as the single command entry point for development and CI. Its named tasks call Cargo and the existing language tools, with explicit ordering and shared commands defined in [Taskfile.yml](../Taskfile.yml).
 
-Install [Task](https://taskfile.dev/docs/installation), Rust, Go, Node.js, a C compiler, and regular CPython 3.14. CI pins Task 3.53.1. For just the server, Task, Rust, and a C compiler are enough: run `task build:server`.
+Install [Task](https://taskfile.dev/docs/installation), Rust 1.100.0 or newer, Go, Node.js, a C compiler, and regular CPython 3.14. CI pins Task 3.53.1. For just the server, Task, Rust, and a C compiler are enough: run `task build:server`.
 
 Prepare the development checkout once:
 
@@ -236,7 +240,7 @@ cargo about generate --locked --offline --fail --config licenses/about.toml --ma
 
 Review changes and diagnostics: cargo-about 0.9.2 can exit successfully after a clarification checksum mismatch. CI rejects that diagnostic and stale notices. Recheck upstream license checksums in `licenses/about.toml` when upgrading affected dependencies. Generated notices do not replace a review of dependency terms.
 
-Release builds pin Rust 1.98.1. When changing compilers, update the workflow pin and the `RUST_STDLIB_NOTICES.html` files under `sdk/python`, `sdk/go`, and `sdk/node` from that compiler's `share/doc/rust/COPYRIGHT-library.html`. CI verifies an exact match. Local builds also need matching compiler notices before redistribution.
+Release builds pin Rust 1.100.0. When changing compilers, update the workflow pin and the `RUST_STDLIB_NOTICES.html` files under `sdk/python`, `sdk/go`, and `sdk/node` from that compiler's `share/doc/rust/COPYRIGHT-library.html`. CI verifies an exact match. Local builds also need matching compiler notices before redistribution.
 
 The Linux server archive includes its build runner's musl copyright file; the archive smoke check compares it with that source file. Separately installed Python dependencies carry their own notices.
 
