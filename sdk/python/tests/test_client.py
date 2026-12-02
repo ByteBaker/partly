@@ -8,6 +8,7 @@ import logging
 import shutil
 import ssl
 import threading
+import traceback
 from pathlib import Path
 
 import certifi
@@ -522,6 +523,18 @@ def test_builder_validation_and_no_network(monkeypatch):
         with pytest.raises(ValueError): Client.builder().url("http://localhost").environment("development").application_id("app_test").secret_key(key).build()
     for path in (42, False, b"ca.pem", "", "bad\0path"):
         with pytest.raises(ValueError): Client.builder().url("https://localhost").environment("development").application_id("app_test").secret_key("test").ca_bundle(path).build()
+
+
+@pytest.mark.parametrize("url", [
+    "http://user:private-url-marker@example.com",
+    "http://user:private-url-marker＠example.com",
+    "http://[private-url-marker]",
+    "http://example.com:private-url-marker",
+])
+def test_builder_url_errors_do_not_expose_supplied_values(url):
+    with pytest.raises(ValueError, match="Supply a control-plane URL") as caught:
+        Client.builder().url(url).environment("development").application_id("app_test").secret_key("test").build()
+    assert "private-url-marker" not in "".join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.parametrize("initial", ["missing", "invalid"])

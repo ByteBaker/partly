@@ -4,6 +4,59 @@
 use super::*;
 
 #[tokio::test]
+async fn flag_key_validation_blocks_invalid_names_before_submission() -> Result {
+    let (server, admin) = fixture().await?;
+    run("flag-key-validation", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "flags", "development").await?;
+        page.get_by_role(Button, named("Create flag"))
+            .click(None)
+            .await?;
+        let modal = page.get_by_role(Dialog, named("Create a flag"));
+        let key = modal.get_by_label("Flag key", true);
+        ui.requests.lock().unwrap().clear();
+        for invalid in ["Uppercase", "has space", "has/slash", "punctuation!"] {
+            key.fill(invalid, None).await?;
+            modal
+                .get_by_role(Button, named("Create flag"))
+                .click(None)
+                .await?;
+            assert!(
+                key.evaluate::<bool, ()>("e => e.validity.patternMismatch", None)
+                    .await?
+            );
+            expect(modal.clone()).to_be_visible().await?;
+        }
+        assert!(
+            !ui.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(method, _)| method == "POST")
+        );
+        key.fill("checkout_v2-beta", None).await?;
+        assert!(
+            key.evaluate::<bool, ()>("e => e.checkValidity()", None)
+                .await?
+        );
+        modal
+            .get_by_role(Button, named("Create flag"))
+            .click(None)
+            .await?;
+        expect(modal).to_be_hidden().await?;
+        expect(page.locator(".flag-row[data-key=checkout_v2-beta]"))
+            .to_be_visible()
+            .await?;
+        assert_eq!(
+            admin.get("/api/environments/development/flags").await?["checkout_v2-beta"]["mode"],
+            "disabled"
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn dashboard_rules_and_key_drive_sdk_refresh() -> Result {
     let (server, _) = fixture().await?;
     run("dashboard-sdk", async |ui| {

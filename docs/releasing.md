@@ -31,9 +31,9 @@ This candidate includes individual accounts, environment permissions, and named 
 
 ## Build and verify
 
-All Rust packages share MSRV **1.100.0** from the root `Cargo.toml`; CI uses the same compiler.
+All Rust packages share MSRV **1.89.0** from the root `Cargo.toml`. The current SQLite dependency sets this minimum. Development, release builds and security checks use **1.100.0**. Release CI reads the MSRV from the manifest and checks the full workspace with that compiler, locked and offline after fetching dependencies with the current compiler.
 
-[Cargo’s dependency cooldown](https://doc.rust-lang.org/cargo/reference/config.html#registryglobal-min-publish-age) is set to **7 days** in `.cargo/config.toml`. It applies when resolving new registry versions with publication timestamps. Existing locked versions and `cargo install` are exempt; vulnerability scans remain required.
+[Cargo’s dependency cooldown](https://doc.rust-lang.org/cargo/reference/config.html#registryglobal-min-publish-age) is set to **7 days** in `.cargo/config.toml` and requires Cargo **1.100+**. Older Cargo versions do not enforce it; use them only with locked dependencies for compatibility checks. The cooldown applies when resolving new registry versions with publication timestamps. Existing locked versions and `cargo install` are exempt; vulnerability scans remain required.
 
 Use Task as the single command entry point for development and CI. Its named tasks call Cargo and the existing language tools, with explicit ordering and shared commands defined in [Taskfile.yml](../Taskfile.yml).
 

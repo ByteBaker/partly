@@ -137,6 +137,73 @@ async fn unsaved_navigation_reload_and_modal_protection() -> Result {
     .await
 }
 
+#[tokio::test]
+async fn home_navigation_uses_discard_modal_and_preserves_link_shortcuts() -> Result {
+    let (server, _) = fixture().await?;
+    run("home-navigation", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "flags", "development").await?;
+        create_flag(page, "checkout", "percentage", Some(50)).await?;
+        let percentage = page.get_by_label("Percentage for checkout", true);
+        percentage.fill("75", None).await?;
+        let brand = page.locator(".brand");
+        brand.click(None).await?;
+        let discard = page.get_by_role(Dialog, named("Discard your changes?"));
+        expect(discard.clone()).to_be_visible().await?;
+        discard
+            .get_by_role(Button, named("Keep editing"))
+            .click(None)
+            .await?;
+        expect(percentage.clone()).to_have_value("75").await?;
+        assert!(ui.dialogs.lock().unwrap().is_empty());
+
+        // Observe whether the application intercepted each link shortcut, then
+        // cancel its default browser action to avoid opening extra test tabs.
+        let intercepted: Vec<bool> = brand
+            .evaluate(
+                r"link => {
+                const original = link.target;
+                const cases = [
+                    {ctrlKey:true}, {metaKey:true}, {altKey:true},
+                    {shiftKey:true}, {button:1}, {target:'_blank'},
+                ];
+                const results = cases.map(({target = '', ...options}) => {
+                    link.target = target;
+                    let intercepted;
+                    link.addEventListener('click', event => {
+                        intercepted = event.defaultPrevented;
+                        event.preventDefault();
+                    }, {once:true});
+                    link.dispatchEvent(new MouseEvent('click', {
+                        bubbles:true, cancelable:true, ...options,
+                    }));
+                    return intercepted;
+                });
+                link.target = original;
+                return results;
+            }",
+                None::<()>,
+            )
+            .await?;
+        assert_eq!(intercepted, vec![false; 6]);
+        expect(discard.clone()).to_be_hidden().await?;
+        expect(percentage.clone()).to_have_value("75").await?;
+
+        brand.click(None).await?;
+        discard
+            .get_by_role(Button, named("Discard changes"))
+            .click(None)
+            .await?;
+        expect(percentage).to_have_value("50").await?;
+        expect_page(page)
+            .to_have_url(&format!("{}/environments/development/flags", server.url))
+            .await?;
+        assert!(ui.dialogs.lock().unwrap().is_empty());
+        Ok(())
+    })
+    .await
+}
+
 async fn wait_for_dialog(ui: &BrowserTest) -> Result {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while ui.dialogs.lock().unwrap().is_empty() {

@@ -7,6 +7,7 @@ use serde_json::json;
 mod administration;
 mod applications;
 mod audits;
+mod confirmations;
 mod docs;
 mod drafts;
 mod dropdowns;

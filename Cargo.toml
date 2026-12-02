@@ -17,7 +17,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0-alpha.1"
 edition = "2021"
-rust-version = "1.100.0"
+rust-version = "1.89.0"
 repository = "https://github.com/ByteBaker/partly"
 publish = false
 

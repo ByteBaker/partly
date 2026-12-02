@@ -3,6 +3,52 @@
 
 use super::*;
 use axum_server::accept::DefaultAcceptor;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+fn timed_stream() -> (Connection<tokio::io::DuplexStream>, tokio::io::DuplexStream) {
+    let (stream, peer) = tokio::io::duplex(1024);
+    let permit = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
+    (Connection::new(stream, permit), peer)
+}
+
+#[tokio::test(start_paused = true)]
+async fn protocol_deadline_is_absolute_despite_incoming_bytes() {
+    let (mut stream, mut peer) = timed_stream();
+    for byte in b"PRI" {
+        tokio::time::advance(Duration::from_secs(3)).await;
+        peer.write_all(&[*byte]).await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), *byte);
+    }
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(
+        stream.read_u8().await.unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_deadline_tracks_progress_without_limiting_connection_lifetime() {
+    let (mut stream, mut peer) = timed_stream();
+    peer.write_all(&[b'x'; PROTOCOL_PREFIX_BYTES])
+        .await
+        .unwrap();
+    stream
+        .read_exact(&mut [0; PROTOCOL_PREFIX_BYTES])
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        tokio::time::advance(IDLE_DEADLINE - Duration::from_secs(1)).await;
+        stream.write_all(b"outgoing").await.unwrap();
+        tokio::time::advance(IDLE_DEADLINE - Duration::from_secs(1)).await;
+        peer.write_all(b"x").await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), b'x');
+    }
+    tokio::time::advance(IDLE_DEADLINE).await;
+    assert_eq!(
+        stream.read_u8().await.unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+}
 
 async fn stream() -> (TcpStream, TcpStream) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

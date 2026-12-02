@@ -13,14 +13,17 @@ use std::net::SocketAddr;
 
 pub(super) fn session(headers: &HeaderMap) -> String {
     headers
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .split(';')
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
         .find_map(|part| part.trim().strip_prefix("partly_session="))
         .unwrap_or("")
         .to_owned()
 }
+
+#[cfg(test)]
+mod tests;
 
 fn login_response(token: &str) -> Response {
     (

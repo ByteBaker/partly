@@ -8,6 +8,7 @@ use crate::{
     transport::{Transport, security},
 };
 use axum::{extract::DefaultBodyLimit, middleware};
+use hyper_util::rt::TokioTimer;
 use std::{
     net::{IpAddr, SocketAddr},
     path::PathBuf,
@@ -79,18 +80,32 @@ pub(crate) async fn serve(
     let listener = listener.into_std()?;
     let service = app.into_make_service_with_connect_info::<SocketAddr>();
     if let Some(tls) = tls_config {
-        axum_server::from_tcp_rustls(listener, tls)?
+        let mut server = axum_server::from_tcp_rustls(listener, tls)?
             .map(limits::LimitedAcceptor::new)
-            .handle(handle)
-            .serve(service)
-            .await?;
+            .handle(handle);
+        configure_http(server.http_builder());
+        server.serve(service).await?;
     } else {
-        axum_server::from_tcp(listener)?
+        let mut server = axum_server::from_tcp(listener)?
             .map(limits::LimitedAcceptor::new)
-            .handle(handle)
-            .serve(service)
-            .await?;
+            .handle(handle);
+        configure_http(server.http_builder());
+        server.serve(service).await?;
     }
     tracing::info!(target: "partly", "Server stopped");
     Ok(())
+}
+
+fn configure_http(
+    builder: &mut hyper_util::server::conn::auto::Builder<hyper_util::rt::TokioExecutor>,
+) {
+    builder
+        .http1()
+        .timer(TokioTimer::new())
+        .header_read_timeout(limits::HEADER_DEADLINE);
+    builder
+        .http2()
+        .timer(TokioTimer::new())
+        .keep_alive_interval(limits::HTTP2_PING_INTERVAL)
+        .keep_alive_timeout(limits::HTTP2_PING_TIMEOUT);
 }

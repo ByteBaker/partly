@@ -19,7 +19,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io
 [dev-dependencies]
 jsonschema = { version = "0.60.2", default-features = false }
 futures-util = "0.3"
-reqwest = { version = "0.12.28", default-features = false, features = ["json", "cookies", "rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "cookies", "http2", "rustls-tls-webpki-roots"] }
 serde_json.workspace = true
 sha2.workspace = true
 tempfile = "3"

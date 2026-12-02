@@ -69,9 +69,16 @@ async fn setup_cookies_origins_and_hostname() -> Result {
             .len(),
         1
     );
+    // These checks deliberately replace Host. HTTP/2 instead requires Host to
+    // agree with :authority; its conflicting-authority guard is tested separately.
+    let host_client = reqwest::Client::builder()
+        .no_proxy()
+        .http1_only()
+        .add_root_certificate(reqwest::Certificate::from_pem(&fs::read(&tls.ca)?)?)
+        .build()?;
     status(
-        admin
-            .request(Method::GET, "/api/status")
+        host_client
+            .get(format!("{}/api/status", server.url))
             .header("Host", format!("partly.test:{}", server.port))
             .send()
             .await?,
@@ -79,8 +86,8 @@ async fn setup_cookies_origins_and_hostname() -> Result {
     )
     .await?;
     status(
-        admin
-            .request(Method::GET, "/api/status")
+        host_client
+            .get(format!("{}/api/status", server.url))
             .header("Host", format!("partly.test:{}", server.port))
             .header("Origin", format!("https://partly.test:{}", server.port))
             .send()
@@ -89,8 +96,8 @@ async fn setup_cookies_origins_and_hostname() -> Result {
     )
     .await?;
     status(
-        admin
-            .request(Method::GET, "/api/status")
+        host_client
+            .get(format!("{}/api/status", server.url))
             .header("Host", "unknown.example")
             .header("X-Forwarded-Host", "partly.test")
             .send()

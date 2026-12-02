@@ -29,6 +29,7 @@ let typedFlags = [];
 const flagUsage = new Map();
 let keyApplication;
 let appSelection;
+let flagConfirmationPending = false;
 const ops = {
   le: ['≤', 'number'], lt: ['<', 'number'], ge: ['≥', 'number'], gt: ['>', 'number'], eq: ['=', 'number'],
   prefix: ['Starts with', 'string'], suffix: ['Ends with', 'string'], contains: ['Contains', 'string'],
@@ -391,6 +392,15 @@ function flagRow(key, flag) {
   return form;
 }
 async function confirmFlag(key, deleting) {
+  if (flagConfirmationPending) throw new Error('Finish the current flag confirmation before starting another.');
+  flagConfirmationPending = true;
+  try {
+    return await confirmFlagImpact(key, deleting);
+  } finally {
+    flagConfirmationPending = false;
+  }
+}
+async function confirmFlagImpact(key, deleting) {
   const impact = await api(`/environments/${environment}/flags/${key}/impact`);
   const expected = `${environment}/${key}`;
   const dialog = $('confirm-flag-dialog');
@@ -769,7 +779,13 @@ for (const [id, options, value, label] of [
   control.id = id; control.setAttribute('aria-label', label);
   $(id).replaceWith(control);
 }
-document.querySelector('.brand').href = `/environments/${environment}/flags`;
+const brand = document.querySelector('.brand');
+brand.href = `/environments/${environment}/flags`;
+brand.addEventListener('click', event => {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (brand.target && brand.target !== '_self')) return;
+  event.preventDefault();
+  navigate(brand.href);
+});
 const tabs = [...$('screens').querySelectorAll('[role=tab]')];
 for (const tab of tabs) {
   const active = tab.id === `${currentScreen}-tab`; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1; $(tab.getAttribute('aria-controls')).hidden = !active;

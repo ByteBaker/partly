@@ -28,23 +28,20 @@ impl PartlyProvider {
         }
     }
 
-    fn check(&self, key: &str) -> EvaluationResult<()> {
-        if self.ready != Some(true) {
-            return Err(error(Code::ProviderNotReady));
-        }
-        if !self.client.has_flag(key).map_err(map_error)? {
-            return Err(error(Code::FlagNotFound));
-        }
-        Ok(())
-    }
-
     fn resolve(
         &self,
         key: &str,
         kind: &str,
         context: &EvaluationContext,
     ) -> EvaluationResult<Resolution> {
-        self.check(key)?;
+        if self.ready != Some(true) {
+            return Err(error(Code::ProviderNotReady));
+        }
+        // Record the attempt before context conversion and use this snapshot throughout.
+        let policy = self.client.evaluation_policy(key).map_err(map_error)?;
+        if !policy.flags.contains_key(key) {
+            return Err(error(Code::FlagNotFound));
+        }
         let mut attributes = Context::new();
         for (key, field) in &context.custom_fields {
             let value = match field {
@@ -61,9 +58,9 @@ impl PartlyProvider {
         if let Some(key) = &context.targeting_key {
             attributes.insert("id".into(), key.clone().into());
         }
-        self.client
+        policy
             .resolve(key, &attributes, kind, None)
-            .map_err(map_error)
+            .map_err(|error| map_error(error.into()))
     }
 }
 

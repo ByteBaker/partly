@@ -93,14 +93,17 @@ class ClientBuilder:
     def build(self) -> "Client":
         if not isinstance(self._url, str) or any(ord(c) <= 32 or ord(c) == 127 for c in self._url):
             raise ValueError("Supply a control-plane URL without whitespace or control characters")
-        parsed = urlsplit(self._url)
+        try:
+            parsed = urlsplit(self._url)
+            # Validate the port before networking without exposing parser diagnostics.
+            _ = parsed.port
+        except ValueError:
+            raise ValueError("Supply a control-plane URL such as http://127.0.0.1:8080") from None
         if (parsed.scheme not in ("http", "https") or not parsed.hostname
                 or parsed.username is not None or parsed.password is not None
                 or "?" in self._url or "#" in self._url
                 or parsed.path not in ("", "/")):
             raise ValueError("Supply a control-plane URL such as http://127.0.0.1:8080")
-        # Accessing port validates its range and syntax before any network request.
-        _ = parsed.port
         if not isinstance(self._secret_key, str) or not self._secret_key or any(not 33 <= ord(c) <= 126 for c in self._secret_key):
             raise ValueError("Supply a non-empty ASCII SDK secret key without whitespace or control characters")
         if not isinstance(self._environment, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", self._environment):

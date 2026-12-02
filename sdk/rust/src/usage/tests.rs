@@ -225,6 +225,75 @@ async fn lazy_known_failures_deduplicate_and_off_thread_evaluation_reports() {
     server.client.close().await.unwrap();
 }
 
+#[cfg(feature = "openfeature")]
+#[tokio::test]
+async fn openfeature_records_conversion_failures_once_and_uses_current_policy() {
+    use crate::openfeature::PartlyProvider;
+    use open_feature::{EvaluationContext, EvaluationErrorCode, provider::FeatureProvider};
+
+    let mut server = client(128).await;
+    let mut provider = PartlyProvider::new(Arc::clone(&server.client));
+    provider.initialize(&EvaluationContext::default()).await;
+    let invalid = EvaluationContext::default().with_custom_field("number", f64::NAN);
+    assert_eq!(
+        provider
+            .resolve_bool_value("missing", &invalid)
+            .await
+            .unwrap_err()
+            .code,
+        EvaluationErrorCode::FlagNotFound
+    );
+    assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
+    assert!(server.reports.try_recv().is_err());
+
+    let flags: Vec<_> = (0..128).map(|i| format!("flag_{i:03}")).collect();
+    for (i, flag) in flags.iter().enumerate() {
+        let number = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY][i % 3];
+        let context = EvaluationContext::default().with_custom_field("number", number);
+        assert_eq!(
+            provider
+                .resolve_bool_value(flag, &context)
+                .await
+                .unwrap_err()
+                .code,
+            EvaluationErrorCode::InvalidContext
+        );
+    }
+    let report = server.next().await;
+    assert_eq!(report.flags, flags);
+    assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
+    server.finish(report, 204).await;
+    assert!(server.client.last_refresh_error().is_none());
+
+    // A valid attempt must not be recorded twice when its first observation starts a batch.
+    server.due();
+    let finite = EvaluationContext::default().with_custom_field("number", 1.0);
+    assert!(
+        !provider
+            .resolve_bool_value("flag_000", &finite)
+            .await
+            .unwrap()
+            .value
+    );
+    let report = server.next().await;
+    assert_eq!(report.flags, ["flag_000"]);
+    assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
+    server.finish(report, 204).await;
+
+    *server.policy.write().unwrap() = policy(0);
+    server.client.refresh().await.unwrap();
+    assert_eq!(
+        provider
+            .resolve_bool_value("flag_000", &invalid)
+            .await
+            .unwrap_err()
+            .code,
+        EvaluationErrorCode::FlagNotFound
+    );
+    assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
+    server.client.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn bounded_single_flight_fifo_and_fresh_tail() {
     let mut server = client(300).await;

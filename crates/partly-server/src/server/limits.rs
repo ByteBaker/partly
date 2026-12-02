@@ -22,12 +22,20 @@ use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::TcpStream,
     sync::{OwnedSemaphorePermit, Semaphore},
+    time::{Instant, Sleep},
 };
 
 pub(super) const MAX_CONNECTIONS: usize = 64;
 pub(super) const MAX_REQUESTS: usize = 64;
 pub(super) const MAX_BODY_BYTES: usize = 16 * 1024;
 const BODY_DEADLINE: Duration = Duration::from_secs(10);
+pub(super) const HEADER_DEADLINE: Duration = Duration::from_secs(10);
+pub(super) const HTTP2_PING_INTERVAL: Duration = Duration::from_secs(10);
+pub(super) const HTTP2_PING_TIMEOUT: Duration = Duration::from_secs(10);
+const PROTOCOL_DEADLINE: Duration = Duration::from_secs(10);
+const IDLE_DEADLINE: Duration = Duration::from_secs(30);
+// Hyper's HTTP version detector needs at most the 24-byte HTTP/2 preface.
+const PROTOCOL_PREFIX_BYTES: usize = 24;
 
 pub(super) async fn request(
     State(slots): State<Arc<Semaphore>>,
@@ -108,13 +116,7 @@ where
             // Reject immediately, before TLS work, rather than queueing open sockets.
             let permit = permit.map_err(|_| io::Error::other("Connection limit reached"))?;
             let (stream, service) = inner.accept(stream, service).await?;
-            Ok((
-                Connection {
-                    stream,
-                    _permit: permit,
-                },
-                service,
-            ))
+            Ok((Connection::new(stream, permit), service))
         })
     }
 }
@@ -122,6 +124,36 @@ where
 pub(super) struct Connection<T> {
     stream: T,
     _permit: OwnedSemaphorePermit,
+    deadline: Pin<Box<Sleep>>,
+    prefix_remaining: usize,
+}
+
+impl<T> Connection<T> {
+    fn new(stream: T, permit: OwnedSemaphorePermit) -> Self {
+        Self {
+            stream,
+            _permit: permit,
+            deadline: Box::pin(tokio::time::sleep(PROTOCOL_DEADLINE)),
+            prefix_remaining: PROTOCOL_PREFIX_BYTES,
+        }
+    }
+
+    fn check_deadline(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
+        if self.deadline.as_mut().poll(cx).is_ready() {
+            Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Connection timed out",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn progress(&mut self) {
+        if self.prefix_remaining == 0 {
+            self.deadline.as_mut().reset(Instant::now() + IDLE_DEADLINE);
+        }
+    }
 }
 
 impl<T: AsyncRead + Unpin> AsyncRead for Connection<T> {
@@ -130,7 +162,16 @@ impl<T: AsyncRead + Unpin> AsyncRead for Connection<T> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
+        let this = self.get_mut();
+        this.check_deadline(cx)?;
+        let before = buf.filled().len();
+        let result = Pin::new(&mut this.stream).poll_read(cx, buf);
+        let read = buf.filled().len() - before;
+        if read > 0 {
+            this.prefix_remaining = this.prefix_remaining.saturating_sub(read);
+            this.progress();
+        }
+        result
     }
 }
 
@@ -140,11 +181,21 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for Connection<T> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
+        let this = self.get_mut();
+        this.check_deadline(cx)?;
+        let result = Pin::new(&mut this.stream).poll_write(cx, buf);
+        if let Poll::Ready(Ok(written)) = result {
+            if written > 0 {
+                this.progress();
+            }
+        }
+        result
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+        let this = self.get_mut();
+        this.check_deadline(cx)?;
+        Pin::new(&mut this.stream).poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod tests;
+
 pub fn copy_directory(source: &Path, destination: &Path) -> Result {
     fs::create_dir_all(destination)?;
     for item in fs::read_dir(source)? {
@@ -97,6 +99,31 @@ pub async fn install_node(directory: &Path, packages: &Path, openfeature: bool) 
     Ok(())
 }
 
+fn prepare_rust_consumer(app: &Path, sdk: &Path, openfeature: bool) -> Result {
+    copy_directory(&root().join("tests/sdk_contract/rust"), app)?;
+    let manifest = app.join("Cargo.toml");
+    let mut content = fs::read_to_string(&manifest)?;
+    if openfeature {
+        fs::copy(app.join("openfeature.rs"), app.join("src/main.rs"))?;
+        content = content.replace(
+            "path = \"../../../sdk/rust\"",
+            "path = \"../../../sdk/rust\", features = [\"openfeature\"]",
+        );
+        content.push_str("\nopen-feature = \"0.3.0\"\n");
+    }
+    content = content.replace(
+        "path = \"../../../sdk/rust\"",
+        &format!("path = {}", json!(sdk)),
+    );
+    // The copied driver inherits its MSRV from this new, standalone workspace.
+    content.push_str(&format!(
+        "\n[workspace.package]\nrust-version = {:?}\n",
+        env!("CARGO_PKG_RUST_VERSION")
+    ));
+    fs::write(manifest, content)?;
+    Ok(())
+}
+
 pub(super) async fn packaged(
     language: &str,
     directory: &Path,
@@ -126,23 +153,7 @@ pub(super) async fn packaged(
             let sdk = unpack(packages, directory, "partly-rust-", ".crate")?;
             notices(&sdk, false)?;
             let app = directory.join("rust");
-            copy_directory(&drivers.join("rust"), &app)?;
-            let manifest = app.join("Cargo.toml");
-            let mut content = fs::read_to_string(&manifest)?;
-            if openfeature {
-                fs::copy(app.join("openfeature.rs"), app.join("src/main.rs"))?;
-                content = content.replace(
-                    "path = \"../../../sdk/rust\"",
-                    "path = \"../../../sdk/rust\", features = [\"openfeature\"]",
-                );
-                content.push_str("\nopen-feature = \"0.3.0\"\n");
-            }
-            content = content.replace(
-                "path = \"../../../sdk/rust\"",
-                &format!("path = {}", json!(sdk)),
-            );
-            content.push_str("\n[workspace]\n");
-            fs::write(manifest, content)?;
+            prepare_rust_consumer(&app, &sdk, openfeature)?;
             fs::copy(sdk.join("Cargo.lock"), app.join("Cargo.lock"))?;
             let target = root().join("target/e2e-packaged-rust");
             let mut build = Command::new("cargo");

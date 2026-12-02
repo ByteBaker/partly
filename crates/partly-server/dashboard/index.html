@@ -84,7 +84,7 @@
   <dialog id="flag-dialog" aria-labelledby="flag-dialog-title" aria-describedby="flag-dialog-context">
     <div class="dialog-heading"><div><h2 id="flag-dialog-title">Create a flag</h2><p id="flag-dialog-context" class="muted"></p></div><button type="button" id="close-flag" class="quiet" aria-label="Close flag dialog">✕</button></div>
     <form id="new-flag">
-      <div class="dialog-content"><label for="flag-key">Flag key<input type="text" id="flag-key" name="key" placeholder="e.g. new_checkout" pattern="[a-z0-9_-]{1,64}" maxlength="64" autocomplete="off" required></label><p class="small muted key-help">Lowercase letters, numbers, underscores, and hyphens. The key identifies this flag in your application.</p><div id="new-flag-editor"></div><p id="flag-dialog-error" class="notice error" role="alert" hidden></p></div>
+      <div class="dialog-content"><label for="flag-key">Flag key<input type="text" id="flag-key" name="key" placeholder="e.g. new_checkout" pattern="[a-z0-9_\-]{1,64}" maxlength="64" autocomplete="off" required></label><p class="small muted key-help">Lowercase letters, numbers, underscores, and hyphens. The key identifies this flag in your application.</p><div id="new-flag-editor"></div><p id="flag-dialog-error" class="notice error" role="alert" hidden></p></div>
       <div class="dialog-actions"><button id="cancel-flag" type="button">Cancel</button><button class="primary" type="submit">Create flag</button></div>
     </form>
   </dialog>

@@ -28,7 +28,9 @@ These flags show the defaults. The database's parent directory must exist. Reuse
 
 ## Request and policy limits
 
-The server accepts up to 64 connections, including TLS handshakes, and 64 active requests. Excess connections close immediately; excess requests receive `503` with `Retry-After: 1`. Request bodies must finish within 10 seconds, even when bytes keep arriving, and stay within 16 KiB. Slow bodies receive `408`; oversized bodies receive `413`.
+The server accepts up to 64 connections, including TLS handshakes, and 64 active requests. Excess connections close immediately; excess requests receive `503` with `Retry-After: 1`. TLS handshakes, HTTP protocol detection, and HTTP/1 headers each have a 10-second deadline. Trickle bytes do not extend these deadlines. Connections also close after at most 30 seconds without read or write progress; the HTTP/1 header deadline can close them sooner. HTTP/2 also sends a ping after 10 seconds without protocol activity and requires an acknowledgement within 10 seconds, so incomplete frames cannot hold a connection open. Healthy connections can stay open across requests.
+
+Request bodies must finish within 10 seconds, even when bytes keep arriving, and stay within 16 KiB. Slow bodies receive `408`; oversized bodies receive `413`.
 
 Saved policies reuse compiled rules across reads and applications. A cache update follows a successful database commit; rejected writes leave the previous policy intact. The shared evaluator enforces [rule and regex limits](../../docs/evaluation.md#custom-rules) in the server and every SDK. Existing databases that exceed these limits are rejected without modification; review their rules before upgrading.
 

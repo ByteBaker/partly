@@ -20,6 +20,7 @@ serde_json.workspace = true
 sha2.workspace = true
 axum = "0.8"
 axum-server = { version = "0.8", default-features = false, features = ["tls-rustls-no-provider"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 clap = { version = "4", features = ["derive"] }
@@ -30,3 +31,6 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 utoipa-axum = "0.3.0"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
