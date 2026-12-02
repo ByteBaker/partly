@@ -1,5 +1,5 @@
 // Copyright 2026 ByteBaker
-// SPDX-License-Identifier: Elastic-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 use super::{PASSWORD, Result};
 use reqwest::{Client, Method, Response, header::HeaderMap};

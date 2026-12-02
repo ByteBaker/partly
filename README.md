@@ -1,6 +1,6 @@
 <h1><img src="docs/images/logo.svg" alt="" width="28" height="32"> Partly</h1>
 
-Self-hosted feature flags in one Rust executable, with a dashboard and SQLite. No Docker or external services required.
+Open-source, self-hosted feature flags in one Rust executable, with a dashboard and SQLite. No Docker or external services required.
 
 - Boolean, string, numeric, and named JSON results with percentage rollouts and custom rules.
 - Python, Rust, Go, and Node.js SDKs with OpenFeature providers.
@@ -91,4 +91,4 @@ Use `task setup` once, then `task check`, `task build`, or `task test`. Pre-push
 - [Server: permissions, logs, HTTPS, backups, and recovery](crates/partly-server/README.md)
 - [HTTP API contract](docs/openapi.json) · [Evaluation rules](docs/evaluation.md) · [OpenFeature](docs/openfeature.md) · [Roadmap](docs/roadmap.md)
 
-The server and dashboard are source-available under **ELv2**. SDKs, shared evaluation code, bindings, and application examples use **Apache-2.0**. [License details](docs/licensing.md).
+Partly is licensed under **[Apache-2.0](LICENSE)**, including the server, dashboard, and SDKs. [License details](docs/licensing.md).

@@ -1,5 +1,5 @@
 // Copyright 2026 ByteBaker
-// SPDX-License-Identifier: Elastic-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';

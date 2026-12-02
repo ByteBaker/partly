@@ -1,5 +1,5 @@
 # Copyright 2026 ByteBaker
-# SPDX-License-Identifier: Elastic-2.0
+# SPDX-License-Identifier: Apache-2.0
 
 """Check installed release artifacts; needs the wheel, trustme, and packaging."""
 
@@ -67,13 +67,14 @@ def main() -> None:
     assert SpecifierSet(distribution.metadata["Requires-Python"]) == SpecifierSet(">=3.14,<3.15")
     sdk_version = Version(distribution.version)
     expression = distribution.metadata["License-Expression"] or ""
-    assert "Apache-2.0" in expression and "Elastic-2.0" not in expression
+    assert expression == "Apache-2.0 AND MIT"
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt", "RUST_STDLIB_NOTICES.html"):
         assert name in distribution.metadata.get_all("License-File", [])
         files = [path for path in distribution.files or [] if str(path).endswith(f".dist-info/licenses/{name}")]
         assert len(files) == 1 and Path(files[0].locate()).stat().st_size > 0, f"Missing packaged notice: {name}"
     license_text = distribution.read_text("licenses/LICENSE")
-    assert license_text is not None and "Elastic License 2.0" not in license_text
+    assert license_text is not None and "Apache License" in license_text
+    assert "Version 2.0, January 2004" in license_text
     with tempfile.TemporaryDirectory(prefix="partly-release-") as directory:
         work = Path(directory)
         binary = work / "partly"

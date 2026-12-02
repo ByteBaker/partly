@@ -122,7 +122,7 @@ The [shared SDK contract](https://github.com/ByteBaker/partly/blob/main/tests/sd
 
 ## License
 
-The SDK and evaluator use [Apache-2.0](LICENSE), including use in proprietary applications. Preserve the packaged license and notices; dependencies keep their own terms. The server's ELv2 restrictions do not apply to the SDK.
+The SDK and evaluator use [Apache-2.0](LICENSE), including use in proprietary applications. Preserve the packaged license and notices; dependencies keep their own terms.
 
 ## Application scope and revocation
 

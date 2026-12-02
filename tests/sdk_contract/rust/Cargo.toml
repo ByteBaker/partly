@@ -1,11 +1,12 @@
 # Copyright 2026 ByteBaker
-# SPDX-License-Identifier: Elastic-2.0
+# SPDX-License-Identifier: Apache-2.0
 
 [package]
 name = "partly-sdk-contract"
 version = "0.0.0"
 edition = "2021"
 rust-version.workspace = true
+license = "Apache-2.0"
 publish = false
 
 # The release harness also builds this driver outside the workspace.

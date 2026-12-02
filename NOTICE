@@ -1,8 +1,6 @@
 Partly
 Copyright 2026 ByteBaker
 
-The control plane and dashboard are licensed under the Elastic License 2.0.
-The SDKs, shared evaluator, native bindings, and application examples are
-licensed under Apache-2.0. See docs/licensing.md in the source repository
-(LICENSING.md in server archives) for the scope of each license.
+Licensed under the Apache License, Version 2.0.
+
 Third-party components remain under their respective licenses.

@@ -1,5 +1,5 @@
 # Copyright 2026 ByteBaker
-# SPDX-License-Identifier: Elastic-2.0
+# SPDX-License-Identifier: Apache-2.0
 
 name: Release artifacts
 
@@ -193,7 +193,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/partly-package"
           cp "target/$BINARY_TARGET/release/partly" LICENSE NOTICE licenses/THIRD_PARTY_NOTICES.txt "$RUNNER_TEMP/partly-package/"
           cp docs/licensing.md "$RUNNER_TEMP/partly-package/LICENSING.md"
-          cp sdk/rust/LICENSE "$RUNNER_TEMP/partly-package/LICENSE-APACHE"
+          cp LICENSE "$RUNNER_TEMP/partly-package/LICENSE-APACHE"
           cp sdk/python/RUST_STDLIB_NOTICES.html "$RUNNER_TEMP/partly-package/"
           if [ "$RUNNER_OS" = Linux ]; then
             cp /usr/share/doc/musl-dev/copyright "$RUNNER_TEMP/partly-package/MUSL_NOTICES.txt"
@@ -221,7 +221,7 @@ jobs:
           done
           cmp docs/licensing.md "$RUNNER_TEMP/partly-unpacked/LICENSING.md"
           cmp licenses/THIRD_PARTY_NOTICES.txt "$RUNNER_TEMP/partly-unpacked/THIRD_PARTY_NOTICES.txt"
-          cmp sdk/rust/LICENSE "$RUNNER_TEMP/partly-unpacked/LICENSE-APACHE"
+          cmp LICENSE "$RUNNER_TEMP/partly-unpacked/LICENSE-APACHE"
           cmp sdk/python/RUST_STDLIB_NOTICES.html "$RUNNER_TEMP/partly-unpacked/RUST_STDLIB_NOTICES.html"
           if [ "$RUNNER_OS" = Linux ]; then
             cmp /usr/share/doc/musl-dev/copyright "$RUNNER_TEMP/partly-unpacked/MUSL_NOTICES.txt"

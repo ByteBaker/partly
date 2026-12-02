@@ -1,5 +1,5 @@
 // Copyright 2026 ByteBaker
-// SPDX-License-Identifier: Elastic-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 /* global $, node, input, label, button, createDropdown, createEditor, environment, canManage,
    api, action, track, untrack, trackers, isDirty, confirmDiscard, confirmDialog, showNotice, updateDirty */

@@ -1,5 +1,5 @@
 // Copyright 2026 ByteBaker
-// SPDX-License-Identifier: Elastic-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 use crate::{api, auth, logging, store::Store, transport::parse_hostname};
 use clap::{Parser, Subcommand};

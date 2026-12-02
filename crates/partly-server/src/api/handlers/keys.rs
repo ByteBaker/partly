@@ -1,5 +1,5 @@
 // Copyright 2026 ByteBaker
-// SPDX-License-Identifier: Elastic-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 use super::{super::models::KeyName, session::session};
 use crate::store::{self, Role};

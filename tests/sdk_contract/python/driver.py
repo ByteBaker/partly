@@ -1,5 +1,5 @@
 # Copyright 2026 ByteBaker
-# SPDX-License-Identifier: Elastic-2.0
+# SPDX-License-Identifier: Apache-2.0
 
 """Translate the contract's JSON commands into calls to the installed SDK."""
 

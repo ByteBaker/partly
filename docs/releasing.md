@@ -214,7 +214,7 @@ Current release jobs only prepare Actions artifacts. They have no publishing cre
 
 ## Before public upload
 
-1. Verify packaged licenses, dependency terms, and contributor rights against [licensing boundaries](licensing.md).
+1. Verify packaged licenses, dependency terms, and contributor rights against the [licensing guide](licensing.md).
 2. Use [ByteBaker/partly](https://github.com/ByteBaker/partly) as the source repository and confirm ownership of `partly-sdk` on PyPI.
 3. Use [GitHub Releases](https://github.com/ByteBaker/partly/releases) for public downloads. Attach verified artifacts to the matching versioned release; the domain is not a release prerequisite.
 4. Pass **Release artifacts** on the final commit, resolve advisories, and test the downloaded artifacts.

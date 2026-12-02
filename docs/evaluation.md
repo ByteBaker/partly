@@ -97,6 +97,6 @@ The optional `openapi` feature generates schemas for the control plane. It is di
 
 ## License
 
-[Apache-2.0](../sdk/rust/LICENSE), independent of the server's ELv2 license. Preserve the license and attribution notices when redistributing.
+[Apache-2.0](../sdk/rust/LICENSE). Preserve the license and attribution notices when redistributing.
 
 Policy `application_id` identifies the selected application. SDKs verify it and the environment against their required builder settings on every full download, including initialization.
