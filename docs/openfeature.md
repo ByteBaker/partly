@@ -44,7 +44,7 @@ Register `partly::openfeature::PartlyProvider` with an initialized `Arc<partly::
 The provider is a separate module requiring Go 1.26+; the native SDK still supports Go 1.22+. Point both GitHub module paths at the extracted Go release archive, which includes the required native library:
 
 ```go
-require github.com/ByteBaker/partly/sdk/go/openfeature v0.1.0-alpha.1
+require github.com/ByteBaker/partly/sdk/go/openfeature v0.0.1
 replace github.com/ByteBaker/partly/sdk/go => ./third_party/partly-go
 replace github.com/ByteBaker/partly/sdk/go/openfeature => ./third_party/partly-go/openfeature
 ```

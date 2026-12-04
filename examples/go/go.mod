@@ -6,8 +6,8 @@ module partly-example
 go 1.26.0
 
 require (
-	github.com/ByteBaker/partly/sdk/go v0.1.0-alpha.1
-	github.com/ByteBaker/partly/sdk/go/openfeature v0.1.0-alpha.1
+	github.com/ByteBaker/partly/sdk/go v0.0.1
+	github.com/ByteBaker/partly/sdk/go/openfeature v0.0.1
 	github.com/open-feature/go-sdk v1.19.0
 )
 

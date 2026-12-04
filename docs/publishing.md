@@ -1,114 +1,33 @@
-# Publishing Partly
+# Publish Partly 0.0.1
 
-Partly uses one release version for the server and every SDK. The current candidate is **0.1.0-alpha.1**. Use [GitHub Releases](https://github.com/ByteBaker/partly/releases) for server binaries, wheels, and standalone SDK archives. No release assets or registry packages have been published yet.
+Your accounts are ready. Follow these steps in order. For every workflow, select **main** and, when asked for a tag, enter **v0.0.1**. Wait for each run to pass before continuing; stop and fix any failure. Nothing publishes automatically on a push or tag.
 
-| Component | Release version | Destination |
-| --- | --- | --- |
-| Server | `0.1.0-alpha.1`, Git tag `v0.1.0-alpha.1` | [GitHub Releases](https://github.com/ByteBaker/partly/releases) |
-| Python `partly-sdk` | `0.1.0a1` | PyPI |
-| Rust `partly-rust` (includes the evaluator) | `0.1.0-alpha.1` | crates.io |
-| Go `github.com/ByteBaker/partly/sdk/go` | `v0.1.0-alpha.1` | GitHub release archives; direct module installation pending |
-| Node `partly-sdk` | `0.1.0-alpha.1`, npm tag `alpha` | npm |
+1. **Create the GitHub environments.** Open [repository environments](https://github.com/ByteBaker/partly/settings/environments) and create `release`, `testpypi`, `pypi`, `crates-staging`, and `crates-io`. For each, allow deployments from `main` only, require `ByteBaker` as reviewer, allow self-review, and disable administrator bypass. Keep `main` and `v*` tags protected against unreviewed changes, deletion, and force updates; see [repository protections](releasing.md#ci-security-and-approvals).
 
-These are the same release. Python normalizes `alpha.1` to `a1` under [PEP 440](https://packaging.python.org/en/latest/specifications/version-specifiers/#pre-release-spelling); Go requires the leading `v`. The source repository is [ByteBaker/partly](https://github.com/ByteBaker/partly). Package names still need ownership confirmation; PyPI and npm names are independent.
+2. **Connect Python publishing.** On both [TestPyPI](https://test.pypi.org/manage/account/publishing/) and [PyPI](https://pypi.org/manage/account/publishing/), add a **pending publisher** with these values:
 
-## Keep versions together
+   Project: `partly-sdk` · Owner: `ByteBaker` · Repository: `partly` · Workflow: `publish-python.yml`.
 
-Use `Cargo.toml` → `[workspace.package].version` as the source. For the next alpha, change it to `0.1.0-alpha.2`, then update:
+   Set Environment to `testpypi` on TestPyPI and `pypi` on PyPI. This lets GitHub publish without a stored PyPI token.
 
-- The exact `partly` workspace dependency version in the same file.
-- `sdk/node/package.json` → `version`.
-- The Partly module requirements in `examples/go/go.mod`, `tests/sdk_contract/go/go.mod`, `sdk/go/openfeature/go.mod`, and `tests/sdk_contract/go_openfeature/go.mod`.
-- Versioned commands in the READMEs and release guides.
+3. **Prepare the first Rust uploads.** Create a separate, short-lived publishing token on [staging.crates.io](https://staging.crates.io) and [crates.io](https://crates.io). Restrict each to `partly-rust` where permitted. In GitHub, add an **environment secret** named `CARGO_PUBLISH_TOKEN`: the staging token goes in `crates-staging`, and the production token goes in `crates-io`. Keep tokens out of chat and source files. Rust needs these only for the first publication to each service.
 
-All product Rust crates inherit the workspace version. Maturin derives the Python version from its Rust crate; do not add a second version to `pyproject.toml`. Go modules do not declare their own version in `go.mod`; their release tag supplies it. The private contract-test binary's `0.0.0` is not a product release.
+4. **Build the GitHub release.** Open [Release artifacts](https://github.com/ByteBaker/partly/actions/workflows/release-checks.yml) → **Run workflow**. Enable **create_draft**. It runs all checks and builds both platforms before asking you to approve the `release` environment. Review the commit, approve it, and wait for the run to finish. This creates a draft; it is not public yet.
 
-Run `cargo check --workspace` to refresh the workspace entries in `Cargo.lock`, review the diff, then `python -m pytest -q tests/test_release_versions.py`. CI also checks version consistency. Packaging refuses mismatched Node metadata.
+5. **Publish the GitHub release.** Open [Releases](https://github.com/ByteBaker/partly/releases), edit the `v0.0.1` draft, and review its notes and attached files. Include the known alpha limits and keep **Set as a pre-release** enabled. Click **Publish release**. The attached packages are the source for all following uploads; do not replace them or move the tag.
 
-Release every component from the same verified commit, including an SDK-only fix. Advance the alpha counter for published fixes; do not overwrite published artifacts or move release tags. A typical sequence is `alpha.1` → `alpha.2` → `beta.1` → `rc.1` → `0.1.0`. Python uses `a1`, `a2`, `b1`, and `rc1` for those stages.
+6. **Test Python publishing.** Open [Promote Python package](https://github.com/ByteBaker/partly/actions/workflows/publish-python.yml). Run with **registry = testpypi**, **publish = off**. After it passes, run again with **publish = on** and approve `testpypi`. Wait for the upload and Linux/macOS installation tests to pass.
 
-## Before uploading
+7. **Test Rust publishing.** Open [Promote Rust crate](https://github.com/ByteBaker/partly/actions/workflows/publish-rust.yml). Run with **registry = staging**, **publish = off**, **bootstrap = off**. After it passes, run again with **publish = on**, **bootstrap = on** and approve `crates-staging`. Wait for the upload and downloaded-crate tests to pass.
 
-Complete the [release checks](releasing.md#before-public-upload), confirm package ownership, and download the artifacts from the green workflow for the chosen commit. Verify their checksums. Use a clean release staging directory so older builds cannot be uploaded by a wildcard.
+8. **Dry-run the production Python path.** Run **Promote Python package** with **registry = pypi**, **publish = off**. It checks that the TestPyPI packages match the GitHub release and tests them again. It uploads nothing to PyPI.
 
-Before adding credentials or a publish job, configure [CI approvals and the protected release environment](releasing.md#ci-security-and-approvals). PR checks must stay separate from publishing permissions and secrets.
+9. **Dry-run the production Rust path.** Run **Promote Rust crate** with **registry = crates-io**, **publish = off**, **bootstrap = off**. It packages the released source, checks it against GitHub and staging, and tests the staging crate. It uploads nothing to crates.io.
 
-Use a versioned GitHub release for the alpha; [prereleases cannot be marked latest](https://docs.github.com/en/rest/releases/releases#create-a-release), so do not rely on `/releases/latest`. After publication, an asset URL has the form `https://github.com/ByteBaker/partly/releases/download/v0.1.0-alpha.1/<asset-name>`. The release workflow currently uploads Actions artifacts only; those still need to be attached to a release after verification.
+10. **Publish Python.** Run **Promote Python package** with **registry = pypi**, **publish = on**. Review and approve the `pypi` environment. Confirm [partly-sdk 0.0.1](https://pypi.org/project/partly-sdk/0.0.1/) appears after the run succeeds.
 
-All Partly source, documentation, and download links use GitHub. Go module paths use `github.com/ByteBaker/partly/sdk/go` and its `/openfeature` submodule. No custom domain or DNS setup is required.
+11. **Publish Rust.** Run **Promote Rust crate** with **registry = crates-io**, **publish = on**, **bootstrap = on**. Review and approve `crates-io`. Confirm [partly-rust 0.0.1](https://crates.io/crates/partly-rust/0.0.1) appears after the run succeeds.
 
-The commands below are instructions, not actions performed by CI. No release packages have been published. Account credentials belong outside the repository.
+12. **Replace the temporary Rust tokens.** On both Rust registries, open `partly-rust` → **Settings → Trusted Publishing**. Set owner `ByteBaker`, repository `partly`, workflow `publish-rust.yml`, and environment `crates-staging` or `crates-io` for the matching service. Revoke both bootstrap tokens and delete their GitHub environment secrets. For later releases, leave **bootstrap off**; GitHub obtains a short-lived token. After that path succeeds, enable the registry's Trusted Publishing-only setting.
 
-OpenFeature ships as an optional Python extra, Rust Cargo feature, Node entry point with an optional peer dependency, and a separate Go module. Include these adapters in the same release; see the [tested versions and limits](openfeature.md#coverage-and-limits). Release CI runs the native and OpenFeature contracts and runnable quickstarts against installed wheel/tarball packages and extracted Rust/Go archives. Require these checks on the final artifacts for each supported platform.
-
-## Python: PyPI
-
-Create a PyPI account and confirm the `partly-sdk` name. For a manual first release, create an API token; for automated releases, configure [Trusted Publishing](https://docs.pypi.org/trusted-publishers/).
-
-Put both verified CPython 3.14 wheels and **one** source archive in `release/python/`. Upload only Python distributions, not the server, Rust, Go, or Node archives:
-
-```sh
-python -m twine check --strict release/python/*
-python -m twine upload release/python/*
-```
-
-Twine prompts for the token. PyPI recognizes `0.1.0a1` as a prerelease. Users can install that exact alpha with:
-
-```sh
-python -m pip install 'partly-sdk==0.1.0a1'
-```
-
-`python -m pip install --pre partly-sdk` also allows prereleases. No separate alpha package is needed. TestPyPI is an optional upload rehearsal, not where real alpha users should install the SDK. See the [upload guide](https://packaging.python.org/en/latest/tutorials/packaging-projects/#uploading-the-distribution-archives) and [pip prerelease behavior](https://pip.pypa.io/en/stable/cli/pip_install/#pre-release-versions).
-
-## Rust: crates.io
-
-Confirm ownership of `partly-rust` and sign in with `cargo login`. The evaluator is a module inside this package. From the clean release checkout:
-
-```sh
-cargo publish --locked --dry-run -p partly-rust
-cargo publish --locked -p partly-rust
-```
-
-Only this crate needs publishing. The Python, Go, and Node native binding crates compile its evaluator with default features disabled and are packaged inside their respective SDK distributions. Release packaging tests the extracted Rust crate without the client feature; the shared SDK contract also tests the complete client and OpenFeature provider outside the checkout.
-
-crates.io accepts `0.1.0-alpha.1` directly. Users opt into this exact alpha in their application's `Cargo.toml`:
-
-```toml
-[dependencies]
-partly = { package = "partly-rust", version = "=0.1.0-alpha.1" }
-```
-
-The `=` pins that build. Without it, Cargo can select a later compatible prerelease. See [publishing crates](https://doc.rust-lang.org/cargo/reference/publishing.html) and [prerelease dependency rules](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#pre-releases).
-
-## Node.js: npm
-
-**Packaging work remains.** The current macOS and Linux tarballs have the same package name and version, but contain different native libraries. npm accepts only one tarball per name/version, so uploading both is not possible. `private: true` currently prevents publishing.
-
-For this alpha, prepare one npm package containing both supported native addons under `native/darwin-arm64/` and `native/linux-x64/`, verify that package on both platforms, and remove `private: true` from its release metadata once the name is confirmed. The existing loader already selects its platform directory. Keep direct platform archives available for local installation. This combined registry package is not built by the current workflow.
-
-After that packaging step, sign in with `npm login` and publish the verified combined tarball:
-
-```sh
-npm publish ./release/npm/partly-sdk-0.1.0-alpha.1.tgz --tag alpha --access public
-```
-
-Users then install either `npm install partly-sdk@alpha` or `npm install partly-sdk@0.1.0-alpha.1`. The `alpha` tag is a movable label; the numbered version identifies one release. Always supply `--tag alpha` so publication does not use the default `latest` tag. See [npm publishing](https://docs.npmjs.com/cli/v11/commands/npm-publish/) and [distribution tags](https://docs.npmjs.com/adding-dist-tags-to-packages/).
-
-## Go: a tagged module
-
-Go needs no registry account. Its module paths point directly to this GitHub repository:
-
-| Module | Path | Tag for a future module release |
-| --- | --- | --- |
-| Native SDK | `github.com/ByteBaker/partly/sdk/go` | `sdk/go/v0.1.0-alpha.1` |
-| OpenFeature provider | `github.com/ByteBaker/partly/sdk/go/openfeature` | `sdk/go/openfeature/v0.1.0-alpha.1` |
-
-The root `v0.1.0-alpha.1` tag identifies the overall GitHub release; it does not version these nested modules. See [Go's module tag rules](https://go.dev/ref/mod#vcs-version).
-
-**Distribution work remains.** The Go SDK links a Rust native library that is included in release archives but excluded from Git. A tag alone would therefore leave `go get` consumers unable to link. For this alpha, download the platform archive from GitHub Releases and use the [documented local replacements](../sdk/go/README.md#use-a-release-archive) for both modules. Keep generated native libraries out of the source repository; direct module installation needs a separate distribution solution before publishing those module tags.
-
-## Server and direct SDK downloads
-
-Create a repository release for `v0.1.0-alpha.1`, attach the verified server and SDK archives with their checksum files, and mark it **pre-release**. GitHub provides that setting in its [release UI](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository). It is independent of the PyPI, crates.io, and npm releases.
-
-Our two platform jobs each emit `SHA256SUMS`. Give them platform-specific names, or regenerate and verify one combined checksum file after staging the final assets. Shared artifacts such as the source archive and Rust crate should be attached once. Do not move a prerelease into `latest` or call it stable until the chosen release is ready.
+Go and Node.js use the GitHub archives for this release. npm and direct Go module publishing remain deferred. `0.0.1` is a normal version to pip and Cargo; GitHub's prerelease label does not change that. Use a new version for fixes—never reuse an uploaded version.

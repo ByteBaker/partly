@@ -4,23 +4,59 @@
 name: Release artifacts
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Create a draft GitHub release after every check passes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.0"
 
 jobs:
+  candidate:
+    if: github.repository == 'ByteBaker/partly' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the release version
+        id: version
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          import re
+          import subprocess
+          import tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+          if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
+              raise SystemExit("Use a numeric major.minor.patch release version")
+          tag = f"v{version}"
+          if subprocess.check_output(["git", "tag", "--list", tag], text=True).strip():
+              commit = subprocess.check_output(["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], text=True).strip()
+              if commit != os.environ["GITHUB_SHA"]:
+                  raise SystemExit("The release tag already belongs to another commit")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"version={version}\n")
+          PYTHON
+
   build:
+    needs: candidate
     uses: ./.github/workflows/build.yml
 
   compatibility:
@@ -30,6 +66,7 @@ jobs:
     timeout-minutes: 30
     env:
       PARTLY_BINARY: ${{ github.workspace }}/target/release/partly
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +91,12 @@ jobs:
           PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1 cargo +"$msrv" check --locked --offline --workspace --all-targets --all-features
           (cd sdk/go && go test -a -race ./...)
           node --test sdk/node/test/*.test.js
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.0"
+          cache: false
+      - name: Check SDK contracts with the minimum OpenFeature Go version
+        run: |
           cargo test --locked -p partly-e2e --test e2e sdk::contract:: -- --test-threads=4
       - name: Check Firefox and WebKit
         run: |
@@ -83,7 +126,7 @@ jobs:
       - name: Check dependency notices
         shell: bash
         run: |
-          cargo install cargo-about --version 0.9.2 --locked
+          cargo install cargo-about --version 0.9.2 --locked --features cli
           cargo fetch --locked
           cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/server-licenses.log"
           cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/sdk-licenses.log"
@@ -97,7 +140,7 @@ jobs:
           git diff --exit-code -- licenses/THIRD_PARTY_NOTICES.txt sdk/*/THIRD_PARTY_NOTICES.txt
 
   artifacts:
-    needs: [build, compatibility, notices]
+    needs: [candidate, build, compatibility, notices]
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -114,6 +157,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,14 +202,14 @@ jobs:
           fi
       - name: Prepare the SDK source distribution
         run: |
-          python -m pip install maturin==1.15.0
+          python -m pip install maturin==1.16.0
           cargo fetch --locked --manifest-path sdk/python/Cargo.toml
           CARGO_NET_OFFLINE=true maturin sdist --manifest-path sdk/python/Cargo.toml --out dist
           python scripts/prepare_sdist.py dist/*.tar.gz target/release-source
       - name: Build the CPython 3.14 wheel from its source distribution
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
-          maturin-version: v1.15.0
+          maturin-version: v1.16.0
           rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
           target: ${{ matrix.wheel-target }}
           manylinux: ${{ matrix.manylinux }}
@@ -173,7 +217,7 @@ jobs:
           args: --release --locked --compatibility pypi --out ../../dist -i python3.14
       - name: Check package metadata
         run: |
-          python -m pip install twine
+          python -m pip install 'twine>=7,<8'
           python -m twine check --strict dist/*
       - name: Build and test standalone SDK packages
         env:
@@ -199,6 +243,10 @@ jobs:
             cp /usr/share/doc/musl-dev/copyright "$RUNNER_TEMP/partly-package/MUSL_NOTICES.txt"
           fi
           tar -czf "dist/partly-$BINARY_TARGET.tar.gz" -C "$RUNNER_TEMP/partly-package" .
+          # Both platforms test their source packages; attach the Linux copies once.
+          if [ "$RUNNER_OS" != Linux ]; then
+            rm "dist/partly_sdk-$RELEASE_VERSION.tar.gz" "dist/partly-rust-$RELEASE_VERSION.crate"
+          fi
           python - <<'PY'
           import hashlib
           from pathlib import Path
@@ -237,3 +285,54 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 14
+
+  bundle:
+    name: Assemble the GitHub release
+    needs: [candidate, artifacts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: partly-*
+          path: platform-artifacts
+      - name: Verify and combine both platform releases
+        env:
+          RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          python3 scripts/release_artifacts.py assemble platform-artifacts release-assets \
+            --version "$RELEASE_VERSION" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  github-release:
+    name: Create draft GitHub release
+    if: inputs.create_draft
+    needs: [candidate, bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: release-assets
+      - name: Create the reviewable release without publishing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          cd release-assets
+          sha256sum --check SHA256SUMS
+          gh release create "v$RELEASE_VERSION" ./* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Partly $RELEASE_VERSION" \
+            --draft --prerelease --latest=false --generate-notes

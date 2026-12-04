@@ -8,8 +8,8 @@ The OpenFeature integration requires Go 1.26+ and a C compiler with cgo enabled.
 
 ```go
 require (
-    github.com/ByteBaker/partly/sdk/go v0.1.0-alpha.1
-    github.com/ByteBaker/partly/sdk/go/openfeature v0.1.0-alpha.1
+    github.com/ByteBaker/partly/sdk/go v0.0.1
+    github.com/ByteBaker/partly/sdk/go/openfeature v0.0.1
 )
 replace github.com/ByteBaker/partly/sdk/go => ./third_party/partly-go
 replace github.com/ByteBaker/partly/sdk/go/openfeature => ./third_party/partly-go/openfeature

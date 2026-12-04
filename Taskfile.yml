@@ -57,7 +57,7 @@ tasks:
 
   audit:rust:
     cmds:
-      - '{{.AUDIT_TOOLS | shellQuote}}/bin/cargo-audit audit'
+      - '{{.AUDIT_TOOLS | shellQuote}}/bin/cargo-audit audit --deny warnings'
 
   audit:python:
     cmds:
@@ -81,6 +81,30 @@ tasks:
     desc: Generate docs/openapi.json from the server's routes and Rust types
     cmds:
       - cargo run --quiet --locked -p partly-server -- openapi --output docs/openapi.json
+
+  release:dry-run:
+    desc: Check, package and validate Python/Rust releases without uploading
+    vars:
+      ALLOW_DIRTY: '{{default "false" .ALLOW_DIRTY}}'
+    cmds:
+      - task: check
+      - task: python:validate
+      - |
+        set -eu
+        version=$({{.PYTHON | shellQuote}} -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+        mkdir -p target
+        output=$(mktemp -d "$PWD/target/release-dry-run.XXXXXX")
+        cargo package --locked --all-features -p partly-rust {{if eq .ALLOW_DIRTY "true"}}--allow-dirty{{end}}
+        cargo publish --dry-run --no-verify --locked --all-features -p partly-rust {{if eq .ALLOW_DIRTY "true"}}--allow-dirty{{end}}
+        cp "target/package/partly-rust-$version.crate" "$output/"
+        {{.PYTHON | shellQuote}} -m maturin sdist --manifest-path sdk/python/Cargo.toml --out "$output/python"
+        {{.PYTHON | shellQuote}} scripts/prepare_sdist.py "$output/python/partly_sdk-$version.tar.gz" "$output/source"
+        (
+          cd "$output/source"
+          {{.PYTHON | shellQuote}} -m maturin build --release --locked --compatibility pypi --out "$output/python" -i {{.PYTHON | shellQuote}}
+        )
+        {{.PYTHON | shellQuote}} -m twine check --strict "$output"/python/*
+        printf 'Dry-run packages: %s\n' "$output"
 
   hook:python:
     cmds:

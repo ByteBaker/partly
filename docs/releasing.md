@@ -1,8 +1,8 @@
 # Preparing a Partly release
 
-Current candidate: `0.1.0-alpha.1` (Python: `0.1.0a1`). The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
+Current candidate: `0.0.1` for every SDK and the server. The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
 
-See [publishing each package and using alpha versions](publishing.md) for registry setup, commands, and the remaining npm/Go distribution work.
+See [publishing each package](publishing.md) for registry setup, commands, and the remaining npm/Go distribution work.
 
 ## Distribution targets
 
@@ -51,6 +51,7 @@ This creates `.venv`, installs Python/frontend dependencies, audit tools, Rust's
 | --- | --- |
 | `task` | List available commands |
 | `task check` | Pre-push lint and vulnerability checks; no product builds |
+| `task release:dry-run` | Check sources and build/validate Python and Rust packages without uploading |
 | `task lint` | Source checks only; CI runs security as a separate required tier |
 | `task lint:workflows` | Offline GitHub Actions security checks, also run through prek and CI lint |
 | `task api:export` | Generate `docs/openapi.json` from the server; compiles the server if needed |
@@ -127,7 +128,8 @@ Each tier can run on its own from **Actions → select workflow → Run workflow
 | [Lint and types](../.github/workflows/lint.yml) | Called by Verify | Formatting, source lint, Python/TypeScript types, version consistency |
 | [Verify](../.github/workflows/verify.yml) | PRs and main pushes | Lint/types, Rust and Go compiler analysis, vulnerability scans |
 | [Build and test](../.github/workflows/build.yml) | Called by Release artifacts | Verify, component builds, unit tests, native/OpenFeature SDK contracts, RBAC and Chromium E2E |
-| [Release artifacts](../.github/workflows/release-checks.yml) | `v*` tags | Build-and-test, compatibility, licenses, Linux/macOS packages and smoke tests |
+| [Release artifacts](../.github/workflows/release-checks.yml) | Manual only | Build-and-test, compatibility, licenses, Linux/macOS packages; optional draft GitHub release |
+| [Promote Python package](../.github/workflows/publish-python.yml) / [Promote Rust crate](../.github/workflows/publish-rust.yml) | Manual only | Verify a published GitHub release, rehearse on the testing registry, then promote with approval |
 
 ```mermaid
 flowchart LR
@@ -156,9 +158,11 @@ Clippy performs Rust compiler checks as well as linting, so verification does no
 | HTML/CSS | HTML-validate and Biome's recommended CSS checks |
 | Shell/workflows | ShellCheck and actionlint |
 
-The [vulnerability workflow](../.github/workflows/vulnerabilities.yml) uses RustSec, pip-audit, govulncheck, and npm audit. It runs on every PR/release workflow and daily, and fails on findings or scanner errors. Python and npm scans include development dependencies; Go scans include the standard library. Native Node usage has no JavaScript runtime dependencies; its optional OpenFeature adapter requires the official server SDK. Package audits do not audit Node/Python interpreters themselves; keep their supported patch versions current. Release Go builds use 1.27.4; Go 1.22 is checked only for native-client compatibility. The separate OpenFeature Go module requires Go 1.26+.
+The [vulnerability workflow](../.github/workflows/vulnerabilities.yml) uses RustSec, pip-audit, govulncheck, and npm audit. It runs on every PR/release workflow and daily, and fails on findings or scanner errors. Rust audit warnings, including yanked dependencies, also fail the gate. Python and npm scans include development dependencies; Go scans include the standard library. Native Node usage has no JavaScript runtime dependencies; its optional OpenFeature adapter requires the official server SDK. Package audits do not audit Node/Python interpreters themselves; keep their supported patch versions current. Release Go builds use 1.27.4; Go 1.22 is checked only for native-client compatibility. The separate OpenFeature Go module requires Go 1.26+.
 
-Release jobs build the Python wheel from its source archive and test installed packages outside the checkout, including HTTPS, shutdown, OpenFeature contracts, and all four quickstarts. They produce archives and checksums, without publishing. Require a green run on the exact release commit.
+Compatibility checks run native Go tests on 1.22.12, then switch to 1.26.0 for the full SDK contracts, including OpenFeature. Automatic Go toolchain upgrades are disabled so each check uses its stated minimum.
+
+Release jobs build the Python wheel from its source archive and test installed packages outside the checkout, including HTTPS, shutdown, OpenFeature contracts, and all four quickstarts. They produce archives and checksums, and optionally attach them to a draft GitHub release. Registry uploads remain separate. Require a green run on the exact release commit.
 
 Remaining automation gaps: checksums are generated but uploaded artifacts are not downloaded and verified; the Linux Node.js addon's documented glibc minimum is not enforced. macOS runs packaged SDK contracts and smoke tests; the full application/browser suite runs on Linux.
 
@@ -204,13 +208,13 @@ Our PR checks use `pull_request`, disposable GitHub-hosted runners, `contents: r
 
 [CODEOWNERS](../.github/CODEOWNERS) requests owner review for CI, build, and dependency files. To enforce it at merge, configure a `main` ruleset requiring **PR checks**, code-owner review, and dismissal of stale reviews after changes. CODEOWNERS alone does not block merging. A sole maintainer cannot approve their own PR; keep any necessary owner bypass narrow instead of granting bypass to contributors. Enable secret scanning and push protection in repository security settings as well.
 
-Before adding automated publishing:
+Configure the publishing environments before their first use. Follow the [publishing checklist](publishing.md) for the exact names, registry settings, and order:
 
-1. Create a protected `release` environment with `ByteBaker` as a required reviewer and admin bypass disabled. Allow only the release branches/tags that the publish workflow actually accepts. Keep self-review allowed while there is only one maintainer; require a different reviewer once a second maintainer exists.
+1. Create the protected `release`, `testpypi`, `pypi`, `crates-staging`, and `crates-io` environments with `ByteBaker` as a required reviewer and admin bypass disabled. Allow deployment from `main` only; these workflows reject other refs. Keep self-review allowed while there is only one maintainer; require a different reviewer once a second maintainer exists.
 2. Keep registry credentials in that environment, or configure Trusted Publishing with the exact repository, workflow, and environment. Do not put publishing tokens in repository-wide secrets. GitHub withholds environment secrets until approval; see [environment protections](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 3. Give only the publishing job `contents: write` or `id-token: write` as needed. Require successful release checks for the exact commit and verify the release tag belongs to reviewed `main` history. That job should download the checked artifacts from the same run, without executing PR code or restoring build caches.
 
-Current release jobs only prepare Actions artifacts. They have no publishing credentials and do not publish packages. A CI security scan helps catch unsafe patterns; it cannot prove arbitrary build or dependency code is harmless.
+Release checks can create a draft GitHub release after all tests pass. Separate manual workflows promote its packages to testing and production registries. Upload controls default to off; only protected upload jobs receive write permissions or registry credentials. A CI security scan helps catch unsafe patterns; it cannot prove arbitrary build or dependency code is harmless.
 
 ## Before public upload
 
@@ -218,17 +222,17 @@ Current release jobs only prepare Actions artifacts. They have no publishing cre
 2. Use [ByteBaker/partly](https://github.com/ByteBaker/partly) as the source repository and confirm ownership of `partly-sdk` on PyPI.
 3. Use [GitHub Releases](https://github.com/ByteBaker/partly/releases) for public downloads. Attach verified artifacts to the matching versioned release; the domain is not a release prerequisite.
 4. Pass **Release artifacts** on the final commit, resolve advisories, and test the downloaded artifacts.
-5. Configure the [publishing approval boundary](#ci-security-and-approvals), then PyPI Trusted Publishing or a scoped credential outside source control.
+5. Configure the [publishing approval boundary](#ci-security-and-approvals), then the documented Trusted Publishers and temporary crates.io bootstrap tokens.
 6. Publish approved archives, wheels, source, checksums, and release notes. Link the [backup and upgrade procedure](../crates/partly-server/README.md#backup-restore-and-upgrades).
 
-Signing, notarization, and an automatic installer are not included in this alpha.
+The PyPA publishing action supplies package attestations. Executable signing, notarization, and an automatic installer are not included in this alpha.
 
 ## Refresh dependency notices
 
 Notices are tracked. After dependency or target changes, regenerate them from the repository root:
 
 ```sh
-cargo install cargo-about --version 0.9.2 --locked
+cargo install cargo-about --version 0.9.2 --locked --features cli
 cargo fetch --locked
 cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt
 cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt

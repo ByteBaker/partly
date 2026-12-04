@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "partly-ffi"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "partly-rust",
  "serde",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "partly-node"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "napi",
  "napi-build",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "partly-python"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "partly-rust",
  "pyo3",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "partly-rust"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "open-feature",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "partly-server"
-version = "0.1.0-alpha.1"
+version = "0.0.1"
 dependencies = [
  "argon2",
  "axum",
@@ -1826,9 +1826,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"

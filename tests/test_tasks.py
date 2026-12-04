@@ -48,7 +48,7 @@ def test_server_build_uses_checkout_root_without_setup(checkout, tmp_path):
     ]
 
 
-@pytest.mark.parametrize("task", ["build", "test"])
+@pytest.mark.parametrize("task", ["build", "test", "release:dry-run"])
 def test_failed_check_prevents_build_and_tests(checkout, task):
     root, env = checkout
     result = run_task(root, {**env, "CHECK_EXIT": "19"}, task)

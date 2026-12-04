@@ -10,7 +10,7 @@ Requires Rust 1.89.0+. Archives will be published on [GitHub Releases](https://g
 
 ```toml
 [dependencies]
-partly = { package = "partly-rust", version = "=0.1.0-alpha.1", path = "third_party/partly-rust-0.1.0-alpha.1", features = ["openfeature"] }
+partly = { package = "partly-rust", version = "=0.0.1", path = "third_party/partly-rust-0.0.1", features = ["openfeature"] }
 open-feature = "0.3.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```

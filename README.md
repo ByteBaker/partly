@@ -9,13 +9,20 @@ Open-source, self-hosted feature flags in one Rust executable, with a dashboard 
 
 ![Partly dashboard with typed values, percentage rollouts, and last-reported usage](docs/images/dashboard.png)
 
-## Build locally
+## Download and run
 
-Requires Rust 1.89.0+, a C compiler, and [Task](https://taskfile.dev/docs/installation). The compiled server needs none of these tools.
+Get server and SDK packages from [GitHub Releases](https://github.com/ByteBaker/partly/releases). The links below follow the latest stable release; **alpha builds are in the release list**.
+
+| Package | Download |
+| --- | --- |
+| Server · Linux x86_64 | [Latest stable archive](https://github.com/ByteBaker/partly/releases/latest/download/partly-x86_64-unknown-linux-musl.tar.gz) |
+| Server · macOS ARM64 | [Latest stable archive](https://github.com/ByteBaker/partly/releases/latest/download/partly-aarch64-apple-darwin.tar.gz) |
+| Python, Rust, Go, and Node.js SDKs | [Latest stable packages](https://github.com/ByteBaker/partly/releases/latest) |
+
+Choose the matching platform and check the release's `SHA256SUMS`. Extract the server archive, then run:
 
 ```sh
-task build:server
-./target/release/partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
+./partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
 ```
 
 1. Open <http://127.0.0.1:8080> and create an administrator account.
@@ -23,8 +30,6 @@ task build:server
 3. Copy the application ID and API Key, then follow your language's **Docs** example.
 
 Reuse the database path on restart. Set up [HTTPS](crates/partly-server/README.md#https) before remote access.
-
-**Alpha:** [GitHub downloads](https://github.com/ByteBaker/partly/releases) and [registry packages](docs/publishing.md) are not published yet.
 
 ## Connect an application
 
@@ -85,6 +90,17 @@ Partly's [measurement](docs/releasing.md#benchmarks) used one flag without appli
 - Release targets: macOS ARM64 and Linux x86_64. [Release checks and remaining work](docs/releasing.md).
 
 ## Development and guides
+
+### Build locally
+
+Requires Rust 1.89.0+, a C compiler, and [Task](https://taskfile.dev/docs/installation). The downloaded server needs none of these tools.
+
+```sh
+task build:server
+./target/release/partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
+```
+
+Then follow the [dashboard setup steps](#download-and-run).
 
 Use `task setup` once, then `task check`, `task build`, or `task test`. Pre-push checks include vulnerability scans without building product artifacts. See [requirements, commands, and CI tiers](docs/releasing.md#build-and-verify).
 

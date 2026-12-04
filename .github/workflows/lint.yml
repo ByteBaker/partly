@@ -29,7 +29,7 @@ jobs:
       - name: Run basic checks and task runner tests
         run: |
           task lint PYTHON="$(command -v python)"
-          python -m pytest -q tests/test_tasks.py
+          python -m pytest -q tests/test_tasks.py tests/test_release_artifacts.py
       - name: Check Python and TypeScript types
         run: |
           python -m mypy
