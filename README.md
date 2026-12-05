@@ -11,15 +11,15 @@ Open-source, self-hosted feature flags in one Rust executable, with a dashboard 
 
 ## Download and run
 
-Get server and SDK packages from [GitHub Releases](https://github.com/ByteBaker/partly/releases). The links below follow the latest stable release; **alpha builds are in the release list**.
+Download the **0.0.1 public alpha** below. See [GitHub Releases](https://github.com/ByteBaker/partly/releases) for all releases.
 
 | Package | Download |
 | --- | --- |
-| Server · Linux x86_64 | [Latest stable archive](https://github.com/ByteBaker/partly/releases/latest/download/partly-x86_64-unknown-linux-musl.tar.gz) |
-| Server · macOS ARM64 | [Latest stable archive](https://github.com/ByteBaker/partly/releases/latest/download/partly-aarch64-apple-darwin.tar.gz) |
-| Python, Rust, Go, and Node.js SDKs | [Latest stable packages](https://github.com/ByteBaker/partly/releases/latest) |
+| Server · Linux x86_64 | [Download archive](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-x86_64-unknown-linux-musl.tar.gz) |
+| Server · macOS ARM64 | [Download archive](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-aarch64-apple-darwin.tar.gz) |
+| Python, Rust, Go, and Node.js SDKs | [Download packages](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) |
 
-Choose the matching platform and check the release's `SHA256SUMS`. Extract the server archive, then run:
+Choose the matching platform and check [SHA256SUMS](https://github.com/ByteBaker/partly/releases/download/v0.0.1/SHA256SUMS). Extract the server archive, then run:
 
 ```sh
 ./partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
