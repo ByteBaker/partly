@@ -4,6 +4,9 @@
 name: Set up Partly checks
 description: Install the shared development toolchains and Python dependencies.
 inputs:
+  cache-key:
+    description: Separate compiler-check and runtime-test caches.
+    default: quality
   go-version:
     description: Go compiler; older versions are only used for compatibility checks.
     default: "1.27.4"
@@ -26,7 +29,11 @@ runs:
     - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version: ${{ inputs.go-version }}
-        cache: false
+        cache: true
+        cache-dependency-path: |
+          sdk/go/openfeature/go.sum
+          tests/sdk_contract/*/go.sum
+          examples/go/go.sum
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ inputs.node-version }}
@@ -47,7 +54,9 @@ runs:
         subprocess.run([sys.executable, "-m", "pip", "install", *project["dependencies"]], check=True)
         PY
         echo 'PYO3_PYTHON=python' >> "$GITHUB_ENV"
+        echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+        echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: checks
-        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.job == 'analysis' }}
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}

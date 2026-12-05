@@ -2,7 +2,7 @@
 
 Reuse one client per application process and event loop. HTTPX handles async downloads; a PyO3 extension evaluates flags in Rust. Evaluation stays local.
 
-The package includes type hints for mypy and editors, including the native evaluator and its errors.
+The package includes type hints for Python type checkers and editors, including the native evaluator and its errors.
 
 ## Build locally
 

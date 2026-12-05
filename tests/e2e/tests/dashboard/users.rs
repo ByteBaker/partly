@@ -13,6 +13,10 @@ async fn users_dashboard_and_read_only_access() -> Result {
     run("users-and-reader", async |ui| {
         let page = &ui.page;
         login(page, &server, "users", "development").await?;
+        // Finish the initial list load before checking that creation does not refetch it.
+        expect(page.get_by_role(Button, named("Edit admin")))
+            .to_be_visible()
+            .await?;
         ui.requests.lock().unwrap().clear();
         page.get_by_role(Button, named("Create user"))
             .click(None)

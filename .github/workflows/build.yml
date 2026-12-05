@@ -32,52 +32,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache-key: builds
       - name: Build all components
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           task build:artifacts PYTHON="$(command -v python)"
-          cargo build --locked -p partly-sdk-contract
-          (cd examples/go && go build -a -o ../../target/go-example .)
       - name: Bundle test inputs
         run: tar -czf target/test-inputs.tar.gz target/release/partly target/wheels sdk/go/native sdk/node/native
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-inputs
+          name: test-inputs-Linux
           path: target/test-inputs.tar.gz
           if-no-files-found: error
           retention-days: 3
 
   tests:
-    name: Unit and end-to-end tests
     needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      PARTLY_BINARY: ${{ github.workspace }}/target/release/partly
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: test-inputs
-          path: target
-      - name: Install the built SDKs
-        run: |
-          rm -rf target/wheels
-          tar -xzf target/test-inputs.tar.gz
-          python -m pip install target/wheels/*.whl
-          npm ci --ignore-scripts --no-audit --no-fund
-          cargo run --locked -p partly-e2e --features browser --bin partly-test-browsers -- --with-deps chromium
-          cargo fetch --locked
-      - name: Run unit, SDK and dashboard tests
-        run: task test:run PYTHON="$(command -v python)"
-      - name: Upload browser failure traces
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-failures-chromium
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 3
+    uses: ./.github/workflows/tests.yml

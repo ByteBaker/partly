@@ -45,7 +45,7 @@ Prepare the development checkout once:
 task setup
 ```
 
-This creates `.venv`, installs Python/frontend dependencies, audit tools, Rust's LLVM archive tools, and the prek pre-push hook. Rust and Go scanners live in `.cache/audit-tools`; Go downloads the pinned audit toolchain when needed. Other system toolchains must already be installed. An existing environment with the wrong Python version is rejected without replacing it. Shell activation is not needed.
+This creates `.venv`, installs Python/frontend dependencies, audit tools, actionlint, Rust's LLVM archive tools, and the prek pre-push hook. Rust and Go scanners live in `.cache/audit-tools`; actionlint lives in `.cache/workflow-tools`. Go downloads the pinned toolchain when needed. Other system toolchains must already be installed. An existing environment with the wrong Python version is rejected without replacing it. Shell activation is not needed.
 
 | Command | What it does |
 | --- | --- |
@@ -53,7 +53,7 @@ This creates `.venv`, installs Python/frontend dependencies, audit tools, Rust's
 | `task check` | Pre-push lint and vulnerability checks; no product builds |
 | `task release:dry-run` | Check sources and build/validate Python and Rust packages without uploading |
 | `task lint` | Source checks only; CI runs security as a separate required tier |
-| `task lint:workflows` | Offline GitHub Actions security checks, also run through prek and CI lint |
+| `task lint:workflows` | Workflow syntax, embedded shell and security checks, shared by prek and CI |
 | `task api:export` | Generate `docs/openapi.json` from the server; compiles the server if needed |
 | `task audit` | All four vulnerability scans; use `audit:rust`, `audit:python`, `audit:go`, or `audit:node` for one |
 | `task build` | Check sources, then build the server and all four SDKs |
@@ -64,9 +64,11 @@ This creates `.venv`, installs Python/frontend dependencies, audit tools, Rust's
 | `task build:go` | Build only the Go native library |
 | `task build:node` | Build only the Node addon |
 | `task install:python` | Build and install the Python SDK locally |
-| `task test:run` | Run the suite against prepared artifacts, as CI does |
+| `task test:run` | Run the full suite against prepared artifacts |
+| `task test:unit` | Run Rust, Python, Go and Node unit tests |
+| `task test:e2e -- api::` | Run a selected E2E group against prepared artifacts |
 
-A failed check stops `task build` and `task test` before compilation. Failed builds stop the later steps. CI calls `build:artifacts` after Verify passes, avoiding duplicate scans. Component targets allow focused builds. All commands live in `Taskfile.yml`; the language-specific native build helpers remain shared with release packaging. No task publishes packages.
+A failed check stops `task build` and `task test` before compilation. Failed builds stop the later steps. CI calls `build:artifacts` after Quality passes, avoiding duplicate scans. Component targets allow focused builds. All commands live in `Taskfile.yml`; the language-specific native build helpers remain shared with release packaging. No task publishes packages.
 
 On Linux, install browser system dependencies once with `task browsers -- --with-deps chromium`. `task test` then reuses the downloaded browser. `task test:run` expects built native libraries, an installed Python wheel, development dependencies, and Chromium; missing requirements fail the run.
 
@@ -82,19 +84,27 @@ Run `cargo fmt --all` before checking changes. The root `.rustfmt.toml` uses sta
 
 ### Pre-push checks
 
-[prek](https://prek.j178.dev/0.5.5/reference/configuration/) runs `config/prek.toml` before a push. Source checks cover conflict markers, JSON/TOML/YAML syntax, Rust/Go formatting, Python/frontend/shell lint, and version consistency. They select changed files. RustSec, pip-audit, govulncheck, and npm audit run on **every push**, even when only documentation changes: new advisories can affect unchanged dependencies. The four scans run concurrently after source checks and share their Task commands with CI.
+[prek](https://prek.j178.dev/0.5.5/reference/configuration/) runs `config/prek.toml` before a push. Checks select relevant changes, including configuration files:
 
-Workflow and composite-action edits also run pinned [zizmor](https://docs.zizmor.sh/), through `task lint:workflows`. Auditor-mode findings at medium or high severity, plus scanner errors, fail the check; ignore comments cannot waive them. Low/informational suggestions do not block. It runs offline without credentials, so remote action provenance and new advisories about actions still need separate review. Remote actions remain pinned to full commit SHAs.
+- Conflict markers, JSON/TOML/YAML syntax, filename case collisions, broken symlinks, private-key headers, and files over 2 MiB.
+- Rust/Go formatting, Python/frontend/shell lint, strict Python/TypeScript types, and release version consistency.
+- Build/release script tests when scripts, workflows, manifests, or check settings change. These use temporary fixtures without building products.
 
-Findings, missing scanners, failed resolution, and network errors block the push. Scans need network access and do not fix files automatically. Run `task setup` after pulling changes to tool requirements. `task check` also checks every tracked source file. No product builds or browser tests run during a push. Strict types, Clippy, and Go analysis remain in **Verify**, alongside the required security jobs. Daily scans remain enabled.
+`task lint` runs the same checks on all tracked files, locally and in CI. Private-key detection checks common key headers; it is not a general secret scanner. RustSec, pip-audit, govulncheck, and npm audit run on **every push**, even when only documentation changes: new advisories can affect unchanged dependencies. The four scans run concurrently after source checks and share their Task commands with CI.
+
+Workflow and composite-action edits run `task lint:workflows` in both prek and CI. It checks workflow syntax with actionlint 1.7.12, embedded shell with the Python environment's ShellCheck, and security with [zizmor](https://docs.zizmor.sh/). Missing tools fail the check; actionlint cannot silently skip ShellCheck. Existing checkouts can install the added checker with `task tools:workflows`.
+
+Zizmor's auditor-mode findings at medium or high severity, plus scanner errors, fail the check; ignore comments cannot waive them. Low/informational suggestions do not block. These checks run offline without credentials, so remote action provenance and new advisories about actions still need separate review. Remote actions remain pinned to full commit SHAs.
+
+Findings, missing scanners, failed resolution, and network errors block the push. Scans need network access and do not fix files automatically. Run `task setup` after pulling changes to tool requirements. `task check` also checks every tracked source file. No product builds or browser tests run during a push. Clippy and Go analysis remain in **Quality**, alongside the shared checks and required security jobs. Daily scans remain enabled.
 
 Python audits resolve declared runtime, OpenFeature, and development requirements in isolation, without building or querying the unpublished Partly wheel. npm audits the committed lockfile, including development dependencies. Go audits all five modules with the pinned patched toolchain. These checks cover the project dependencies, not every package installed in a developer's environment.
 
-The temporary `minimatch` override selects 11.0.1 for [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). Remove it when ESLint and TypeScript-ESLint resolve patched versions themselves; verify frontend lint and types after either change.
+The temporary `minimatch` override selects 11.0.10 for [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w). Remove it when ESLint and TypeScript-ESLint resolve patched versions themselves; verify frontend lint and types after either change.
 
 Tests use temporary servers and databases. `PARTLY_BINARY` selects an absolute executable path. `PARTLY_BROWSER=firefox` or `webkit` selects an installed browser for focused checks. Test reports and screenshots stay outside Git.
 
-Python checks discover settings in the root `pyproject.toml`. Frontend settings live in `config/`; use `npm run lint` and `npm run typecheck` so each tool loads the right file. CI uses those same commands and installs `config/requirements-dev.txt`.
+Python checks use Ruff and Astral's `ty`, configured in the root `pyproject.toml`. Run `task hook:python-types` for types alone, or `task lint` for all source checks. Ruff requires annotations in the SDK, examples, and scripts. The separate `mypy.stubtest` runtime test checks that the compiled extension matches its `.pyi` file; mypy is not used for source type checks. Frontend settings live in `config/`; use `npm run lint` and `npm run typecheck`. CI uses the same commands and installs `config/requirements-dev.txt`.
 
 The [Rust E2E harness](../tests/e2e/README.md) runs the [four-language contract](../tests/sdk_contract/README.md), [OpenFeature tests](../tests/sdk_contract/README.md#openfeature-contract), RBAC tests, and minimal examples. All must pass before committing. Go links a bundled Rust static library; use `-a` after replacing it because Go's cache does not track archive changes.
 
@@ -121,38 +131,40 @@ This is a historical baseline with no application load, not a production sizing 
 
 ## CI gates
 
-Each tier can run on its own from **Actions → select workflow → Run workflow**. Higher tiers call the same lower-tier workflow and wait for it to pass:
+Select **Actions → Run workflow** to request a higher tier. Each requested build runs its own Quality gate on the same commit.
 
-| Workflow | Runs automatically | Includes |
+| Workflow | Trigger | Includes |
 | --- | --- | --- |
-| [Lint and types](../.github/workflows/lint.yml) | Called by Verify | Formatting, source lint, Python/TypeScript types, version consistency |
-| [Verify](../.github/workflows/verify.yml) | PRs and main pushes | Lint/types, Rust and Go compiler analysis, vulnerability scans |
-| [Build and test](../.github/workflows/build.yml) | Called by Release artifacts | Verify, component builds, unit tests, native/OpenFeature SDK contracts, RBAC and Chromium E2E |
-| [Release artifacts](../.github/workflows/release-checks.yml) | Manual only | Build-and-test, compatibility, licenses, Linux/macOS packages; optional draft GitHub release |
-| [Promote Python package](../.github/workflows/publish-python.yml) / [Promote Rust crate](../.github/workflows/publish-rust.yml) | Manual only | Verify a published GitHub release, rehearse on the testing registry, then promote with approval |
+| [Lint and types](../.github/workflows/lint.yml) | Manual or Quality | Formatting, source lint, types and version consistency |
+| [Quality](../.github/workflows/verify.yml) | PRs, main pushes or manual | Lint, Rust/Go analysis and four vulnerability scans, running in parallel |
+| [Build and test](../.github/workflows/build.yml) | Manual | Quality, component builds, then parallel unit, API, SDK and Chromium jobs |
+| [Release artifacts](../.github/workflows/release-checks.yml) | Manual, main only | Quality and notices, Linux/macOS packages, then tests and compatibility; optional draft release |
+| [Promote Python package](../.github/workflows/publish-python.yml) / [Promote Rust crate](../.github/workflows/publish-rust.yml) | Manual | Check the GitHub release, rehearse on the testing registry, then promote with approval |
 
 ```mermaid
 flowchart LR
-  L[Lint and types] --> A[Clippy and Go analysis]
-  L --> V[Vulnerability scans]
-  A --> P[Verification passed]
-  V --> P
-  P --> B[Requested build]
-  B --> T[Unit and Chromium E2E tests]
-  T --> C[Release compatibility]
-  T --> N[Dependency notices]
-  C --> R[Release artifacts and smoke tests]
-  N --> R
+  Q[Quality: parallel lint, analysis, audits] --> B[Builds]
+  N[Release notices] --> B
+  B --> U[Unit tests]
+  B --> A[API and SDK tests]
+  B --> W[Independent browser jobs]
+  B --> C[Release compatibility and package tests]
+  U --> R[Release bundle]
+  A --> R
+  W --> R
+  C --> R
 ```
 
-PRs and main pushes stop at **PR checks** in Verify. Make that status required in branch protection once hosted. They do not build Partly binaries or SDK packages, install browsers, or run tests that need those builds. Request **Build and test** when runtime validation is needed; request **Release artifacts** for the full release gates. Manual workflows become available after their files reach the default branch, and can target another branch.
+PRs and main pushes stop at **PR checks** in Quality. Keep that status required in branch protection. They do not build product artifacts or run browser tests. **Build and test** and **Release artifacts** share the [Tests workflow](../.github/workflows/tests.yml). Releases build their platform packages once and use those outputs for validation. Chromium, Firefox and WebKit run independently; one browser failure does not cancel the others. Every required test must pass before creating the release bundle.
 
-Clippy performs Rust compiler checks as well as linting, so verification does not repeat `cargo check`. Go vet/Staticcheck check package types; mypy and `tsc --noEmit` check the Python and TypeScript APIs without native builds. These checks catch compile/type errors but cannot prove linking, packaging, or runtime behavior. Reuse means calling the same checks within the requested run, not trusting an older green run; caches reduce repeated compiler work.
+Compiler, Go module, browser and pinned audit-tool caches reduce repeated work. Scans still run on every request. Test harnesses and isolated example consumers compile as needed; caches are an optimization, never a substitute for a check. Cold release builds are not guaranteed to finish within five minutes; measure the next hosted run before setting a timing target.
+
+Clippy performs Rust compiler checks as well as linting, so verification does not repeat `cargo check`. Go vet/Staticcheck check package types; ty and `tsc --noEmit` check the Python and TypeScript APIs without native builds. These checks catch compile/type errors but cannot prove linking, packaging, or runtime behavior. Reuse means calling the same checks within the requested run, not trusting an older green run; caches reduce repeated compiler work.
 
 | Code | Required checks |
 | --- | --- |
 | Rust | rustfmt and Clippy, warnings fail |
-| Python | Ruff and strict mypy for the SDK, native stub, examples, and release scripts |
+| Python | Ruff and ty for the SDK, native stub, examples, and release scripts; warnings fail |
 | Go | gofmt, vet, and Staticcheck for SDK, example, and contract driver |
 | JavaScript/TypeScript | ESLint, strict TypeScript declarations and consumer checks |
 | HTML/CSS | HTML-validate and Biome's recommended CSS checks |

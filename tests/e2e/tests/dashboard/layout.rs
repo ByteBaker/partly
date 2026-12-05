@@ -4,6 +4,49 @@
 use super::*;
 
 #[tokio::test]
+async fn narrow_layout_fits_wider_system_fonts() -> Result {
+    let (server, _) = fixture().await?;
+    run("narrow-system-font", async |ui| {
+        let page = &ui.page;
+        // Linux's fallback fonts are wider than the macOS fonts used during development.
+        page.add_init_script(
+            "document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontFamily = 'monospace'; });",
+        )
+        .await?;
+        page.set_viewport_size(Viewport {
+            width: 320,
+            height: 900,
+        })
+        .await?;
+        login(page, &server, "apps", "development").await?;
+        create_key(page, "Worker").await?;
+        let row = page.locator(".key-row");
+        let bounds = row.bounding_box().await?.unwrap();
+        for control in row.locator("input, button").all().await? {
+            let rect = control.bounding_box().await?.unwrap();
+            assert!(rect.x >= bounds.x && rect.x + rect.width <= bounds.x + bounds.width);
+        }
+        for screen in ["Apps & Keys", "Feature flags", "Types", "Audits", "Docs", "Users"] {
+            page.get_by_role(Tab, named(screen)).click(None).await?;
+            expect(page.locator("#screen-title"))
+                .to_have_text(screen)
+                .await?;
+            assert_eq!(
+                js(page, "document.documentElement.scrollWidth <= innerWidth").await?,
+                true,
+                "{screen} overflows with wider fonts"
+            );
+            let environment = page.get_by_label("Environment", true).bounding_box().await?.unwrap();
+            let sign_out = page.get_by_role(Button, named("Sign out")).bounding_box().await?.unwrap();
+            assert!(environment.x + environment.width <= sign_out.x);
+            assert!(sign_out.x + sign_out.width <= 320.0);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn headers_select_clearance_and_sticky_navigation() -> Result {
     let (server, _) = fixture().await?;
     run("sticky-navigation",async |ui| {

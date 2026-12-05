@@ -83,6 +83,7 @@ necessary to test the Python SDK; it no longer runs the E2E harness. SDK unit te
 remain in their own languages.
 
 Routine CI runs compiler and lint checks with `PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1`.
-Build checks run Chromium; release checks also run Firefox, WebKit, and isolated
-package consumers. Workspace unit tests exclude `partly-e2e` so E2E runs once in
+Build checks split API, SDK and Chromium tests into parallel jobs. Release checks
+run Firefox, WebKit and isolated package consumers alongside them. Each browser
+has its own job, so a failure does not prevent the others from running. Workspace unit tests exclude `partly-e2e` so E2E runs once in
 its own step.

@@ -4,6 +4,46 @@
 use super::*;
 
 #[tokio::test]
+async fn key_creation_waits_for_existing_applications() -> Result {
+    let (server, admin) = fixture().await?;
+    admin
+        .app("development", "Existing application", &[])
+        .await?;
+    run("apps-loading", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "flags", "development").await?;
+        let mut held = hold_route(page, "**/api/environments/development/apps").await?;
+        page.get_by_role(Tab, named("Apps & Keys"))
+            .click(None)
+            .await?;
+        let request = pending(&mut held).await?;
+        let create = create_key(page, "Worker");
+        tokio::pin!(create);
+        // Hold the list response: the helper must not mistake loading for an empty list.
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(500), &mut create)
+                .await
+                .is_err()
+        );
+        expect(page.get_by_role(Dialog, named("Create app")))
+            .to_be_hidden()
+            .await?;
+        request.continue_(None).await?;
+        page.unroute("**/api/environments/development/apps").await?;
+        create.await?;
+        expect(page.locator(".app-row")).to_have_count(1).await?;
+        expect(
+            page.locator(".app-row")
+                .get_by_role(Heading, named("Existing application")),
+        )
+        .to_be_visible()
+        .await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn app_selection_confirmation_revoked_history_and_audits() -> Result {
     let (server, admin) = fixture().await?;
     run("apps-and-audits",async |ui| {
@@ -120,6 +160,9 @@ async fn key_revocation_modal_cancel_focus_failure_and_retry() -> Result {
                 .count()
         };
         for key in ["Enter", "Escape"] {
+            row.get_by_label("Name for Worker <legacy>", true)
+                .focus()
+                .await?;
             revoke.click(None).await?;
             expect(modal.clone()).to_be_visible().await?;
             focused(cancel.clone(), true).await?;
@@ -144,6 +187,9 @@ async fn key_revocation_modal_cancel_focus_failure_and_retry() -> Result {
             assert_eq!(deletes(), 0);
         }
         fail_route(page, "**/api/keys/*", 503, "Temporary failure").await?;
+        row.get_by_label("Name for Worker <legacy>", true)
+            .focus()
+            .await?;
         revoke.click(None).await?;
         page.set_viewport_size(Viewport {
             width: 390,

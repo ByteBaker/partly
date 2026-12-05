@@ -366,7 +366,7 @@ class Client:
                 raise RefreshError(f"Policy request returned HTTP {response.status_code}")
             if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
                 raise InvalidPolicyError("Compressed policy responses are not supported")
-            etag = response.headers.get("etag", "")
+            etag: str = response.headers.get("etag", "")
             if not (len(etag) >= 3 and etag.startswith('"') and etag.endswith('"')
                     and all(33 <= ord(c) <= 126 and c != '"' for c in etag[1:-1])):
                 raise InvalidPolicyError("Policy response is missing a valid ETag")

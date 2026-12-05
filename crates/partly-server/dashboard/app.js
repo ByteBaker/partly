@@ -113,7 +113,7 @@ async function action(trigger, operation, errorArea) {
     updateDirty();
     const active = document.activeElement;
     const closedDialog = active.closest('dialog:not([open])');
-    if ((active === document.body || closedDialog || (scope?.contains(active) && active.disabled)) && scope?.isConnected) {
+    if ((active === document.body || closedDialog || (scope?.contains(active) && (active.disabled || active !== focused))) && scope?.isConnected) {
       const preferred = closedDialog ? trigger : focused;
       const target = preferred !== document.body && preferred?.isConnected && !preferred.disabled
         ? preferred
@@ -484,6 +484,7 @@ function addKey(key, application) {
     showNotice('Copied', row);
   }));
   const revoke = button('Revoke', 'quiet danger', () => {
+    revoke.focus();
     action(revoke, async () => {
       $('revoke-key-context').replaceChildren('Revoke ', node('strong', name), ' for ', node('strong', application.name), ' in ', node('strong', environment), '.');
       if (!await confirmDialog($('revoke-key-dialog'), $('cancel-key-revocation'), $('confirm-key-revocation'))) return;

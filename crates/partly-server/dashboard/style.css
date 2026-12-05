@@ -171,18 +171,19 @@ dialog::backdrop { background: rgb(19 32 52 / 38%); }
 .confirm-dialog p { overflow-wrap: anywhere; }
 .confirm-dialog p + p { margin-top: 12px; }
 @media (max-width: 950px) {
-  .key-row { grid-template-columns: 1fr; gap: 14px; }
+  .key-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .key-name-form { max-width: 440px; }
 }
 @media (max-width: 700px) {
   button, input { min-height: 42px; }
   .dropdown-option { min-height: 40px; padding-block: 11px; }
   .topbar { padding: 14px 16px; align-items: center; gap: 8px; }
-  .brand { font-size: 21px; }
-  .session { gap: 8px; align-items: end; }
-  .session > button { padding-inline: 4px; font-size: 11px; }
-  .environment-label { flex-direction: column; gap: 2px; align-items: start; font-size: 9px; }
-  .environment-label .dropdown { min-width: 137px; padding-left: 9px; font-size: 11px; }
+  .brand { font-size: 21px; flex-shrink: 0; }
+  .session { gap: 8px; align-items: end; min-width: 0; }
+  .session > button { padding-inline: 4px; font-size: 11px; flex-shrink: 0; }
+  .environment-label { flex-direction: column; gap: 2px; align-items: start; font-size: 9px; min-width: 0; }
+  .environment-label .select-control { width: 137px; max-width: 100%; }
+  .environment-label .dropdown { min-width: 0; padding-left: 9px; font-size: 11px; }
   .screen-tabs { padding-inline: 16px; gap: 25px; }
   .screen-tabs button { font-size: 11px; }
   main { padding: 24px 16px; }

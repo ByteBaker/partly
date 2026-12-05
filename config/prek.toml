@@ -12,6 +12,10 @@ hooks = [
   { id = "check-toml" },
   { id = "check-json" },
   { id = "check-yaml" },
+  { id = "check-case-conflict" },
+  { id = "check-symlinks" },
+  { id = "detect-private-key" },
+  { id = "check-added-large-files", args = ["--maxkb=2048", "--enforce-all"] },
 ]
 
 [[repos]]
@@ -29,8 +33,17 @@ pass_filenames = false
 id = "python-lint"
 name = "Python lint"
 language = "system"
-entry = "task hook:python --"
-types_or = ["python", "pyi"]
+entry = "task hook:python"
+files = '(\.pyi?$|(^|/)pyproject\.toml$|^config/(requirements-dev\.txt|prek\.toml)$|^Taskfile\.yml$)'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "python-types"
+name = "Python types"
+language = "system"
+entry = "task hook:python-types"
+files = '(\.pyi?$|(^|/)pyproject\.toml$|^config/(requirements-dev\.txt|prek\.toml)$|^Taskfile\.yml$)'
+pass_filenames = false
 
 [[repos.hooks]]
 id = "go-format"
@@ -49,6 +62,14 @@ exclude = '(^|/)RUST_STDLIB_NOTICES\.html$'
 pass_filenames = false
 
 [[repos.hooks]]
+id = "frontend-types"
+name = "TypeScript types"
+language = "system"
+entry = "npm run typecheck"
+files = '(\.(js|mjs|ts)$|^config/|(^|/)package(-lock)?\.json$)'
+pass_filenames = false
+
+[[repos.hooks]]
 id = "shell-lint"
 name = "Shell lint"
 language = "system"
@@ -57,7 +78,7 @@ types = ["shell"]
 
 [[repos.hooks]]
 id = "workflow-security"
-name = "GitHub Actions security"
+name = "GitHub Actions lint and security"
 language = "system"
 entry = "task lint:workflows"
 files = '^\.github/|^config/(prek\.toml|requirements-dev\.txt)$|^Taskfile\.yml$'
@@ -69,6 +90,14 @@ name = "Release version consistency"
 language = "system"
 entry = "task hook:versions"
 files = '(^|/)(Cargo\.(toml|lock)|pyproject\.toml|package\.json|go\.mod)$|^tests/test_release_versions\.py$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "tooling-tests"
+name = "Build and release tooling tests"
+language = "system"
+entry = "task hook:tooling"
+files = '^scripts/|^\.github/|^config/|^Taskfile\.yml$|^tests/test_(tasks|release_artifacts|release_versions)\.py$|(^|/)(Cargo\.(toml|lock)|pyproject\.toml|package(-lock)?\.json|go\.(mod|sum))$'
 pass_filenames = false
 
 [[repos.hooks]]

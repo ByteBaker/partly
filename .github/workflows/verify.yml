@@ -1,7 +1,7 @@
 # Copyright 2026 ByteBaker
 # SPDX-License-Identifier: Apache-2.0
 
-name: Verify
+name: Quality
 
 on:
   pull_request:
@@ -27,7 +27,6 @@ jobs:
 
   analysis:
     name: Analyze ${{ matrix.language }}
-    needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -39,6 +38,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache-key: analysis-${{ matrix.language }}
       # Clippy includes compiler checks; a separate cargo check repeats them.
       - name: Check Rust targets with Clippy
         if: matrix.language == 'rust'
@@ -57,7 +58,6 @@ jobs:
 
   security:
     name: Vulnerability checks
-    needs: lint
     uses: ./.github/workflows/vulnerabilities.yml
 
   ci:

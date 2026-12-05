@@ -222,6 +222,10 @@ pub async fn create_flag(page: &Page, key: &str, mode: &str, percentage: Option<
 }
 
 pub async fn ensure_app(page: &Page) -> Result<bool> {
+    // Counting does not retry across navigation or wait for the application list.
+    expect(page.locator("#apps > .app-row, #apps > .empty").first())
+        .to_be_visible()
+        .await?;
     if page.locator(".app-row").count().await? != 0 {
         return Ok(false);
     }

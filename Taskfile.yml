@@ -7,6 +7,7 @@ vars:
   VENV: '{{.ROOT_DIR}}/.venv'
   PYTHON: '{{default (printf "%s/bin/python" .VENV) .PARTLY_PYTHON}}'
   AUDIT_TOOLS: '{{.ROOT_DIR}}/.cache/audit-tools'
+  WORKFLOW_TOOLS: '{{.ROOT_DIR}}/.cache/workflow-tools'
 
 tasks:
   default:
@@ -25,6 +26,7 @@ tasks:
       - rustup component add llvm-tools-preview
       - task: tools:rust-audit
       - task: tools:go-audit
+      - task: tools:workflows
       - PATH={{.VENV | shellQuote}}/bin:"$PATH" prek install -c config/prek.toml
 
   check:
@@ -38,9 +40,21 @@ tasks:
       - PARTLY_PYTHON={{.PYTHON | shellQuote}} PATH={{.VENV | shellQuote}}/bin:"$PATH" prek run -c config/prek.toml --all-files --stage manual
 
   lint:workflows:
-    desc: Check GitHub Actions for unsafe workflow patterns
+    desc: Check workflow syntax, embedded shell and GitHub Actions security
+    preconditions:
+      - sh: test -x {{.WORKFLOW_TOOLS | shellQuote}}/bin/actionlint
+        msg: 'actionlint is missing. Run task tools:workflows.'
+      - sh: test -x {{dir .PYTHON | shellQuote}}/shellcheck
+        msg: 'ShellCheck is missing from the Python environment. Run task setup.'
     cmds:
+      - '{{.WORKFLOW_TOOLS | shellQuote}}/bin/actionlint -shellcheck {{dir .PYTHON | shellQuote}}/shellcheck'
       - PATH={{dir .PYTHON | shellQuote}}:"$PATH" zizmor --offline --no-progress --persona auditor --min-severity medium --no-ignores .github
+
+  tools:workflows:
+    desc: Install the pinned GitHub Actions linter
+    cmds:
+      - mkdir -p {{.WORKFLOW_TOOLS | shellQuote}}/bin
+      - GOTOOLCHAIN=go1.27.4 GOBIN={{.WORKFLOW_TOOLS | shellQuote}}/bin go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   tools:rust-audit:
     cmds:
@@ -110,6 +124,14 @@ tasks:
     cmds:
       - '{{.PYTHON | shellQuote}} -m ruff check {{.CLI_ARGS}}'
 
+  hook:python-types:
+    cmds:
+      - '{{.PYTHON | shellQuote}} -m ty check --error-on-warning --python {{.PYTHON | shellQuote}}'
+
+  hook:tooling:
+    cmds:
+      - '{{.PYTHON | shellQuote}} -m pytest -q tests/test_tasks.py tests/test_release_artifacts.py'
+
   hook:versions:
     cmds:
       - '{{.PYTHON | shellQuote}} -m pytest -q tests/test_release_versions.py'
@@ -125,7 +147,7 @@ tasks:
       - task: build:artifacts
 
   build:artifacts:
-    # CI calls this only after its Verify prerequisite has passed.
+    # CI calls this only after its Quality prerequisite has passed.
     cmds:
       - task: build:server
       - task: build:python
@@ -178,7 +200,13 @@ tasks:
       - task: test:run
 
   test:run:
-    desc: Run tests using already prepared artifacts (also used by CI)
+    desc: Run the full suite against prepared artifacts
+    cmds:
+      - task: test:unit
+      - task: test:e2e
+
+  test:unit:
+    desc: Run Rust, Python, Go and Node unit tests
     cmds:
       - |
         set -eu
@@ -192,7 +220,17 @@ tasks:
         (cd sdk/go/openfeature && go test -a -race ./...)
         node --test sdk/node/test/*.test.js
         "$PARTLY_PYTHON" -m pytest -q
-        cargo test --locked -p partly-e2e --features browser --test e2e -- --test-threads=4
+
+  test:e2e:
+    desc: Run API, SDK and browser tests (optional filters after --)
+    cmds:
+      - |
+        set -eu
+        export PARTLY_PYTHON={{.PYTHON | shellQuote}}
+        export PYO3_PYTHON="$PARTLY_PYTHON"
+        task_binary={{.ROOT_DIR | shellQuote}}/target/release/partly
+        export PARTLY_BINARY="${PARTLY_BINARY:-$task_binary}"
+        cargo test --locked -p partly-e2e --features browser --test e2e -- {{.CLI_ARGS}} --test-threads=4
 
   python:validate:
     internal: true

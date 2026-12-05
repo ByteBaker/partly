@@ -5,20 +5,29 @@
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E4", "E9", "F", "B", "I", "ASYNC"]
+select = ["E4", "E9", "F", "B", "I", "ASYNC", "ANN"]
+ignore = ["ANN401"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["partly"]
 
 [tool.ruff.lint.per-file-ignores]
 # Language drivers may call synchronous APIs while the Rust harness owns the server.
-"tests/**/*.py" = ["ASYNC"]
+"tests/**/*.py" = ["ASYNC", "ANN"]
+"sdk/python/tests/**/*.py" = ["ANN"]
 
-[tool.mypy]
-python_version = "3.14"
-files = ["sdk/python/python", "examples/python", "scripts"]
-mypy_path = "sdk/python/python"
-strict = true
+[tool.ty.environment]
+python-version = "3.14"
+extra-paths = ["sdk/python/python"]
+
+[tool.ty.src]
+include = ["sdk/python/python", "examples/python", "scripts"]
+
+[tool.ty.rules]
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "error"
+unsound-return = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["sdk/python/tests", "tests"]

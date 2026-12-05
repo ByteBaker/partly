@@ -1,0 +1,81 @@
+# Copyright 2026 ByteBaker
+# SPDX-License-Identifier: Apache-2.0
+
+name: Tests
+
+on:
+  workflow_call:
+    inputs:
+      all-browsers:
+        description: Include Firefox and WebKit for release validation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  tests:
+    name: ${{ matrix.suite }} tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.all-browsers && '["unit","api","sdk","chromium","firefox","webkit"]' || '["unit","api","sdk","chromium"]') }}
+    env:
+      PARTLY_BINARY: ${{ github.workspace }}/target/release/partly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: tests-${{ contains(fromJSON('["chromium","firefox","webkit"]'), matrix.suite) && 'browsers' || matrix.suite }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-inputs-Linux
+          path: target
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: contains(fromJSON('["chromium","firefox","webkit"]'), matrix.suite)
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-rust
+          key: browsers-${{ runner.os }}-${{ matrix.suite }}-${{ hashFiles('Cargo.lock') }}
+      - name: Install the built SDKs
+        run: |
+          rm -rf target/wheels
+          tar -xzf target/test-inputs.tar.gz
+          python -m pip install target/wheels/*.whl
+          npm ci --ignore-scripts --no-audit --no-fund
+          cargo fetch --locked
+      - name: Run the selected suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          PARTLY_PYTHON="$(command -v python)"
+          export PARTLY_PYTHON
+          case "$SUITE" in
+            unit)
+              task tools:workflows
+              task test:unit ;;
+            api) PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1 task test:e2e -- api:: support:: ;;
+            sdk) PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1 task test:e2e -- sdk:: ;;
+            chromium|firefox|webkit)
+              task browsers -- --with-deps "$SUITE"
+              PARTLY_BROWSER="$SUITE" task test:e2e -- dashboard:: ;;
+            *) exit 1 ;;
+          esac
+      - name: Upload browser failure traces
+        if: failure() && contains(fromJSON('["chromium","firefox","webkit"]'), matrix.suite)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-failures-${{ matrix.suite }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 3
