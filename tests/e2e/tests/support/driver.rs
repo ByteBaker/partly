@@ -185,6 +185,11 @@ impl Driver {
         Ok(())
     }
 
+    pub async fn kill(&mut self) -> Result {
+        self.process.kill().await?;
+        Ok(())
+    }
+
     pub async fn finish(&mut self) -> Result {
         drop(self.input.take());
         let result = tokio::time::timeout(Duration::from_secs(3), self.process.wait())

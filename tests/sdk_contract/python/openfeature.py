@@ -52,9 +52,12 @@ class AgeHook(Hook):
 
 
 def build(command):
-    return (Client.builder().url(command["url"]).environment(command["environment"])
+    builder = (Client.builder().url(command["url"]).environment(command["environment"])
             .application_id(command["application_id"]).secret_key(command["key"])
-            .poll_interval(3600).build())
+            .poll_interval(3600))
+    if command.get("cache_dir"):
+        builder.cache_dir(command["cache_dir"])
+    return builder.build()
 
 
 async def main():

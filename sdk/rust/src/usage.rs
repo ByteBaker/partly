@@ -110,7 +110,7 @@ impl Inner {
                     .get("x-partly-error")
                     .is_some_and(|value| value == "key_revoked")
         }) {
-            self.revoke();
+            self.revoke().await;
             return;
         }
         let accepted = self.accepted.read().unwrap();
@@ -134,19 +134,24 @@ impl Inner {
         }
     }
 
-    pub(super) fn revoke(&self) {
-        let mut accepted = self.accepted.write().unwrap();
-        self.revoked.store(true, Ordering::Release);
-        *accepted = None;
-        *self.last_error.write().unwrap() = Some(Arc::new(Error::KeyRevoked));
-        let mut usage = self.usage.lock().unwrap();
-        usage.clear();
-        if let Some(task) = &usage.task {
+    pub(super) async fn revoke(&self) {
+        self.mark_revoked();
+        let _ = self.cache_op("revoke", String::new(), Vec::new()).await;
+        if let Some(task) = &self.usage.lock().unwrap().task {
             task.abort();
         }
         if let Some(task) = self.poller.lock().unwrap().as_ref() {
             task.abort();
         }
+    }
+
+    pub(super) fn mark_revoked(&self) {
+        let mut accepted = self.accepted.write().unwrap();
+        self.revoked.store(true, Ordering::Release);
+        *accepted = None;
+        *self.last_error.write().unwrap() = Some(Arc::new(Error::KeyRevoked));
+        *self.last_confirmed_at.lock().unwrap() = None;
+        self.usage.lock().unwrap().clear();
     }
 }
 

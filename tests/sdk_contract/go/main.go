@@ -25,6 +25,7 @@ type command struct {
 	URL           string         `json:"url"`
 	Key           string         `json:"key"`
 	CABundle      string         `json:"ca_bundle"`
+	CacheDir      string         `json:"cache_dir"`
 	Interval      float64        `json:"interval"`
 	Timeout       float64        `json:"timeout"`
 	Flag          string         `json:"flag"`
@@ -71,6 +72,9 @@ func execute(client **partly.Client, input command) (map[string]any, error) {
 			Timeout(time.Duration(input.Timeout * float64(time.Second)))
 		if input.CABundle != "" {
 			builder = builder.CABundle(input.CABundle)
+		}
+		if input.CacheDir != "" {
+			builder = builder.CacheDir(input.CacheDir)
 		}
 		*client, err = builder.Build()
 	case "init":

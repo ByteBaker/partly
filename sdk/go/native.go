@@ -6,9 +6,11 @@ package partly
 /*
 #cgo LDFLAGS: -lpartly_ffi
 #cgo darwin,arm64 LDFLAGS: -L${SRCDIR}/native/darwin_arm64
+#cgo linux,arm64 LDFLAGS: -L${SRCDIR}/native/linux_arm64
 #cgo linux,amd64 LDFLAGS: -L${SRCDIR}/native/linux_amd64
 #cgo darwin LDFLAGS: -framework Security -framework CoreFoundation
 #cgo linux LDFLAGS: -ldl -lpthread -lm
+#include <stdlib.h>
 #include <stdint.h>
 #include <stddef.h>
 typedef struct Snapshot Snapshot;
@@ -17,6 +19,9 @@ int partly_snapshot_has_flag(const Snapshot *, const uint8_t *, size_t);
 char *partly_snapshot_evaluate(const Snapshot *, const uint8_t *, size_t);
 void partly_snapshot_free(Snapshot *);
 void partly_string_free(char *);
+void *partly_cache_new(const char *, const char *, const char *, const char *, const char *);
+char *partly_cache_run(void *, const char *, const char *, const unsigned char *, size_t);
+void partly_cache_free(void *);
 */
 import "C"
 
@@ -29,6 +34,44 @@ import (
 	"unicode/utf8"
 	"unsafe"
 )
+
+type policyCache struct{ ptr unsafe.Pointer }
+
+type cacheEntry struct {
+	Error       string
+	ETag        string
+	Body        string
+	ConfirmedAt int64 `json:"confirmed_at"`
+}
+
+func newCache(b *ClientBuilder) *policyCache {
+	params := []string{b.cacheDir, b.url, b.environment, b.applicationID, b.key}
+	var args [5]*C.char
+	for i, param := range params {
+		args[i] = C.CString(param)
+		defer C.free(unsafe.Pointer(args[i]))
+	}
+	c := &policyCache{ptr: C.partly_cache_new(args[0], args[1], args[2], args[3], args[4])}
+	if c.ptr == nil {
+		return nil
+	}
+	runtime.SetFinalizer(c, func(cache *policyCache) { C.partly_cache_free(cache.ptr) })
+	return c
+}
+
+func (c *policyCache) run(op, tag string, body []byte) cacheEntry {
+	operation, etag := C.CString(op), C.CString(tag)
+	defer C.free(unsafe.Pointer(operation))
+	defer C.free(unsafe.Pointer(etag))
+	raw := C.partly_cache_run(c.ptr, operation, etag, (*C.uchar)(unsafe.Pointer(unsafe.SliceData(body))), C.size_t(len(body)))
+	runtime.KeepAlive(c)
+	defer C.partly_string_free(raw)
+	var entry cacheEntry
+	if raw == nil || json.Unmarshal([]byte(C.GoString(raw)), &entry) != nil {
+		entry.Error = "cache unavailable"
+	}
+	return entry
+}
 
 type snapshot struct {
 	ptr   *C.Snapshot

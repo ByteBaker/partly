@@ -303,3 +303,133 @@ func TestApplicationScopeRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestPersistedPolicyRecovery(t *testing.T) {
+	var status atomic.Int32
+	var requests atomic.Int32
+	status.Store(200)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("ETag", `"one"`)
+		w.Header().Set("Retry-After", "120")
+		code := status.Load()
+		if code == 200 && r.Header.Get("If-None-Match") != "" {
+			code = 304
+		}
+		switch code {
+		case 304:
+			if r.Header.Get("If-None-Match") != `"one"` {
+				t.Error("missing cached ETag")
+			}
+		case 401:
+			w.Header().Set("X-Partly-Error", "key_revoked")
+		}
+		w.WriteHeader(int(code))
+		if code == 200 {
+			_, _ = io.WriteString(w, policyJSON)
+		}
+	}))
+	defer server.Close()
+	builder := NewClientBuilder().URL(server.URL).Environment("development").ApplicationID("app_test").SecretKey("key").CacheDir(t.TempDir() + "/cache").PollInterval(10 * time.Millisecond)
+	ctx := context.Background()
+	build := func() *Client {
+		c, err := builder.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	incompatible := build()
+	if entry := incompatible.cache.run("save", `"future"`, []byte(`{"schema_version":999}`)); entry.Error != "" {
+		t.Fatal(entry.Error)
+	}
+	status.Store(503)
+	if err := incompatible.Init(ctx); !errors.Is(err, ErrRefresh) || err != incompatible.LastRefreshError() {
+		t.Fatal(err)
+	}
+	if err := incompatible.LastCacheError(); err == nil || err.Error() != "invalid cache" {
+		t.Fatal(err)
+	}
+	if _, err := incompatible.HasFlag("flag"); !errors.Is(err, ErrPolicyNotReady) {
+		t.Fatal(err)
+	}
+	_ = incompatible.Close(ctx)
+	writer, contender := build(), build()
+	status.Store(403)
+	if err := writer.Init(ctx); !errors.Is(err, ErrAuthentication) {
+		t.Fatal(err)
+	}
+	status.Store(200)
+	if err := contender.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if contender.LastCacheError() == nil || contender.LastConfirmedAt().IsZero() {
+		t.Fatal("missing lock contention or confirmation diagnostics")
+	}
+	_ = writer.Close(ctx)
+	if _, err := contender.Refresh(ctx); err != nil || contender.LastCacheError() != nil {
+		t.Fatal("failed to repair cache", err, contender.LastCacheError())
+	}
+	if updated, err := contender.Refresh(ctx); err != nil || updated {
+		t.Fatal("server did not confirm repaired cache", err)
+	}
+	_ = contender.Close(ctx)
+	cold := build()
+	status.Store(403)
+	if err := cold.Init(ctx); !errors.Is(err, ErrAuthentication) {
+		t.Fatal(err)
+	}
+	if _, err := cold.HasFlag("flag"); !errors.Is(err, ErrPolicyNotReady) {
+		t.Fatal(err)
+	}
+	status.Store(503)
+	requests.Store(0)
+	if err := cold.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := cold.HasFlag("flag"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if !errors.Is(cold.LastRefreshError(), ErrRefresh) || cold.LastConfirmedAt().IsZero() {
+		t.Fatal("offline confirmation diagnostics")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if requests.Load() != 1 {
+		t.Fatal("polling ignored Retry-After")
+	}
+	status.Store(304)
+	if changed, err := cold.Refresh(ctx); err != nil || changed || cold.LastRefreshError() != nil {
+		t.Fatal(changed, err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for requests.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if requests.Load() < 3 {
+		t.Fatal("successful refresh did not resume regular polling")
+	}
+	status.Store(429)
+	if _, err := cold.Refresh(ctx); !errors.Is(err, ErrRefresh) {
+		t.Fatal(err)
+	}
+	count := requests.Load()
+	time.Sleep(60 * time.Millisecond)
+	if requests.Load() != count {
+		t.Fatal("poll interrupted a manual Retry-After")
+	}
+	status.Store(401)
+	if _, err := cold.Refresh(ctx); !errors.Is(err, ErrKeyRevoked) {
+		t.Fatal(err)
+	}
+	_ = cold.Close(ctx)
+	status.Store(403)
+	requests.Store(0)
+	restarted := build()
+	if err := restarted.Init(ctx); !errors.Is(err, ErrKeyRevoked) {
+		t.Fatal(err)
+	}
+	if !restarted.LastConfirmedAt().IsZero() || requests.Load() != 0 {
+		t.Fatal("revoked client has a confirmation time")
+	}
+}

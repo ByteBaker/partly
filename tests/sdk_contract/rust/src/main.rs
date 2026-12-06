@@ -52,6 +52,9 @@ async fn execute(client: &mut Option<Client>, command: Value) -> Result<Value, E
         if let Some(path) = command["ca_bundle"].as_str() {
             builder = builder.ca_bundle(path);
         }
+        if let Some(path) = command["cache_dir"].as_str() {
+            builder = builder.cache_dir(path);
+        }
         *client = Some(builder.build()?);
         return Ok(json!({"ok": true}));
     }

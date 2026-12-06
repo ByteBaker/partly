@@ -23,18 +23,26 @@ Use the [complete OpenFeature quickstart](https://github.com/ByteBaker/partly/bl
 
 `partly::evaluator` contains the policy models, validation, and local evaluation used by every SDK and the server. Its source is part of this crate; no separate core package or source-copy step is needed.
 
-The default `client` feature provides downloads, polling, and usage reporting. Internal bindings use `default-features = false` to compile only the evaluator, without Reqwest, Tokio, or URL parsing. `openfeature` enables the client and provider; `openapi` adds schema generation for the server. Application code normally keeps the default features.
+The default `client` feature provides downloads, polling, and usage reporting. The server uses the evaluator with default features disabled. Native SDK bindings enable the `cache` feature for local policy files and URL normalization. Their Rust dependency excludes Reqwest and Tokio. `openfeature` enables the client and provider; `openapi` adds schema generation for the server. Application code normally keeps the default features.
 
 ## Native client reference
 
-- `build()` validates settings without network access. `init().await` downloads the first policy and starts one poller; failed initialization can be retried.
+- `build()` validates settings without network access. `init().await` downloads the first policy and starts one poller. With an explicit cache directory it can recover from a temporary outage. Other initialization failures can be retried.
 - Malformed URLs return `Error::UrlParse(UrlParseError)` with the original parser error, also available through `std::error::Error::source()`. Valid URLs that violate the allowed origin format return `Error::Configuration`. Neither error includes the supplied URL or API Key.
 - `evaluate()` returns `Result<Decision, Error>`. Match `Error::Evaluation(EvaluationError::ContextType { .. })` for wrong context types. Unknown flags and missing policy are separate errors.
 - `refresh().await` returns `true` for an accepted policy, `false` for an unchanged response. Ordinary failures preserve the policy and ETag; confirmed revocation clears them.
 - `close().await` cancels downloads and stops polling. Repeated calls are safe. The last policy remains available for evaluation, but the client cannot reconnect.
 - `last_refresh_error()` reports a background refresh failure; a successful refresh clears it.
 
-Builder `poll_interval(Duration)` defaults to 30 seconds and `timeout(Duration)` to 5 seconds for the complete HTTP download. Policy validation runs outside the async executor.
+Builder `poll_interval(Duration)` defaults to 30 seconds and `timeout(Duration)` to 5 seconds for the complete HTTP download. Policy validation and cache operations run outside the async executor. Transient failures back off with jitter to a five-minute ceiling (or your configured interval if longer). A valid Retry-After may delay the next poll by up to a day.
+
+### Optional restart cache
+
+Set `.cache_dir(path)` on the builder to retain the last accepted policy across restarts. Use a dedicated directory owned by the application account on a persistent local volume. Its parent must be trusted. On Linux and macOS the SDK creates it with mode 0700 and requires exclusive ownership of the cache for each server, environment, application and API Key combination. A second process using the same namespace can still use the server. Use separate directories for independent writers. Leave the option unset for memory-only operation.
+
+Initialization tries the server first. A temporary network failure, 429, or 5xx can fall back to the saved policy and start background recovery. An unusable disk cache leaves the ordinary cold-start error intact. Authentication denial, a certificate validation failure or an invalid policy cannot initialize from a previous snapshot. A replacement key needs its own successful download. The cache has no age limit. Inspect `last_confirmed_at()` and `last_refresh_error()` to decide whether the policy is fresh enough for your service. An authenticated matching 304 advances the confirmation time without rewriting the policy body.
+
+`last_cache_error()` reports local storage failures, including a directory with loose permissions or an active writer. A failed cache write leaves the downloaded policy usable in memory. Refreshes request the full policy until a write succeeds, so a persistent disk failure increases network traffic. Confirmed revocation clears memory and writes a persistent marker for the credential. If disk invalidation fails, a future offline process can still see the old file. A disconnected client cannot learn about a new revocation or a newly disabled flag. Protect cache files and backups as local application data.
 
 HTTPS verifies certificates and hostnames using bundled public roots. `ca_bundle(path)` replaces them with private PEM roots, loaded during initialization. Redirects and environment proxies are disabled. Errors omit request credentials and response bodies.
 

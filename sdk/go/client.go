@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -59,8 +61,9 @@ func (e *Error) Is(target error) bool {
 }
 
 type ClientBuilder struct {
-	url, key, ca, environment, applicationID string
-	interval, timeout                        time.Duration
+	url, key, ca, environment, applicationID, cacheDir string
+	cacheConfigured                                    bool
+	interval, timeout                                  time.Duration
 }
 
 func NewClientBuilder() *ClientBuilder {
@@ -70,7 +73,11 @@ func (b *ClientBuilder) URL(value string) *ClientBuilder           { b.url = val
 func (b *ClientBuilder) SecretKey(value string) *ClientBuilder     { b.key = value; return b }
 func (b *ClientBuilder) Environment(value string) *ClientBuilder   { b.environment = value; return b }
 func (b *ClientBuilder) ApplicationID(value string) *ClientBuilder { b.applicationID = value; return b }
-func (b *ClientBuilder) CABundle(value string) *ClientBuilder      { b.ca = value; return b }
+func (b *ClientBuilder) CacheDir(path string) *ClientBuilder {
+	b.cacheDir, b.cacheConfigured = path, true
+	return b
+}
+func (b *ClientBuilder) CABundle(value string) *ClientBuilder { b.ca = value; return b }
 func (b *ClientBuilder) PollInterval(value time.Duration) *ClientBuilder {
 	b.interval = value
 	return b
@@ -100,25 +107,41 @@ func (b *ClientBuilder) Build() (*Client, error) {
 	if b.interval <= 0 || b.timeout <= 0 {
 		return nil, errors.New("interval and timeout must be positive")
 	}
+	var cache *policyCache
+	if b.cacheConfigured {
+		if b.cacheDir == "" || strings.ContainsRune(b.cacheDir, 0) {
+			return nil, errors.New("supply a nonempty cache directory path")
+		}
+		cache = newCache(b)
+		if cache == nil {
+			return nil, errors.New("invalid cache origin or directory")
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Client{config: *b, serial: make(chan struct{}, 1), stopped: ctx, cancel: cancel, usage: usageState{last: time.Now()}}, nil
+	return &Client{cache: cache, wakePoll: make(chan struct{}, 1), config: *b, serial: make(chan struct{}, 1), stopped: ctx, cancel: cancel, usage: usageState{last: time.Now()}}, nil
 }
 
 // Client is safe for concurrent use. Do not copy it after construction.
 type Client struct {
-	config    ClientBuilder
-	mu        sync.RWMutex
-	policy    *snapshot
-	etag      string
-	closed    bool
-	revoked   bool
-	lastError error
-	http      *http.Client
-	serial    chan struct{}
-	stopped   context.Context
-	cancel    context.CancelFunc
-	poller    sync.WaitGroup
-	usage     usageState
+	config      ClientBuilder
+	mu          sync.RWMutex
+	policy      *snapshot
+	etag        string
+	closed      bool
+	revoked     bool
+	lastError   error
+	cache       *policyCache
+	cacheError  error
+	confirmedAt time.Time
+	http        *http.Client
+	serial      chan struct{}
+	stopped     context.Context
+	cancel      context.CancelFunc
+	poller      sync.WaitGroup
+	wakePoll    chan struct{}
+	nextPoll    time.Time
+	failures    int
+	usage       usageState
 }
 
 func (c *Client) acquire(ctx context.Context) error {
@@ -156,6 +179,12 @@ func (c *Client) Init(ctx context.Context) error {
 	if ready {
 		return nil
 	}
+	if _, err := c.cacheOp("check", "", nil); err != nil {
+		return err
+	}
+	if err := c.open(); err != nil {
+		return err
+	}
 	if c.http == nil {
 		transport := &http.Transport{
 			DisableCompression: true,
@@ -178,27 +207,43 @@ func (c *Client) Init(ctx context.Context) error {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	if _, err := c.download(ctx); err != nil {
-		return err
-	}
-	c.poller.Add(1)
-	go func() {
-		defer c.poller.Done()
-		timer := time.NewTimer(c.config.interval)
-		defer timer.Stop()
-		for {
-			select {
-			case <-c.stopped.Done():
-				return
-			case <-timer.C:
-				_, _ = c.Refresh(c.stopped)
-				timer.Reset(c.config.interval)
-			}
+		var transient *transientError
+		if c.cache == nil || !errors.As(err, &transient) || ctx.Err() != nil {
+			return err
 		}
-	}()
+		cached, cacheErr := c.cacheOp("load", "", nil)
+		if cacheErr != nil {
+			return cacheErr
+		}
+		if cached.ETag == "" {
+			return err
+		}
+		policy, parseErr := c.parse([]byte(cached.Body))
+		if parseErr != nil {
+			if err := c.open(); err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.cacheError = errors.New("invalid cache")
+			c.mu.Unlock()
+			return err
+		}
+		if err := c.accept(ctx, policy, cached.ETag, time.Unix(cached.ConfirmedAt, 0)); err != nil {
+			return err
+		}
+	}
+	c.startPoller()
 	return nil
 }
 
 func (c *Client) Refresh(ctx context.Context) (bool, error) {
+	return c.refresh(ctx, false)
+}
+
+func (c *Client) refresh(ctx context.Context, scheduled bool) (bool, error) {
 	if err := c.acquire(ctx); err != nil {
 		return false, err
 	}
@@ -208,7 +253,11 @@ func (c *Client) Refresh(ctx context.Context) (bool, error) {
 	}
 	c.mu.RLock()
 	ready := c.policy != nil
+	deferPoll := scheduled && time.Now().Before(c.nextPoll)
 	c.mu.RUnlock()
+	if deferPoll {
+		return false, nil
+	}
 	if !ready {
 		return false, ErrPolicyNotReady
 	}
@@ -223,6 +272,7 @@ func (c *Client) download(ctx context.Context) (updated bool, failure error) {
 			updated = false
 		}
 		c.lastError = failure
+		c.scheduleLocked(failure)
 		c.mu.Unlock()
 	}()
 	ctx, cancel := context.WithCancel(ctx)
@@ -237,6 +287,9 @@ func (c *Client) download(ctx context.Context) (updated bool, failure error) {
 	request.Header.Set("X-Partly-Application", c.config.applicationID)
 	c.mu.RLock()
 	etag := c.etag
+	if c.cacheError != nil {
+		etag = ""
+	}
 	c.mu.RUnlock()
 	if etag != "" {
 		request.Header.Set("If-None-Match", etag)
@@ -246,15 +299,23 @@ func (c *Client) download(ctx context.Context) (updated bool, failure error) {
 		if err := c.open(); err != nil {
 			return false, err
 		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		var network net.Error
+		var dns *net.DNSError
+		if errors.As(err, &dns) || (errors.As(err, &network) && network.Timeout()) || errors.Is(err, syscall.ECONNREFUSED) ||
+			errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) ||
+			errors.Is(err, syscall.EPIPE) || errors.Is(err, io.EOF) {
+			return false, &transientError{}
+		}
 		return false, &Error{Kind: ErrRefresh, Message: "Network, timeout, or TLS failure"}
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case 401, 403:
 		if response.StatusCode == 401 && response.Header.Get("X-Partly-Error") == "key_revoked" {
-			c.mu.Lock()
-			c.revokeLocked()
-			c.mu.Unlock()
+			c.revoke()
 			return false, ErrKeyRevoked
 		}
 		return false, ErrAuthentication
@@ -263,9 +324,20 @@ func (c *Client) download(ctx context.Context) (updated bool, failure error) {
 		if etag == "" || (tag != "" && tag != etag) {
 			return false, ErrInvalidPolicy
 		}
-		return false, nil
+		if _, err := c.cacheOp("confirm", etag, nil); err != nil {
+			return false, err
+		}
+		c.mu.Lock()
+		if !c.revoked && !c.closed {
+			c.confirmedAt = time.Now()
+		}
+		c.mu.Unlock()
+		return false, c.open()
 	case 200:
 	default:
+		if response.StatusCode == 429 || (response.StatusCode >= 500 && response.StatusCode < 600) {
+			return false, &transientError{delay: retryAfter(response.Header.Get("Retry-After"))}
+		}
 		return false, ErrRefresh
 	}
 	tag := response.Header.Get("ETag")
@@ -274,39 +346,66 @@ func (c *Client) download(ctx context.Context) (updated bool, failure error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024+1))
 	if err != nil {
-		return false, ErrRefresh
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, &transientError{}
 	}
 	if len(body) > 1024*1024 {
 		return false, ErrInvalidPolicy
 	}
-	policy, err := newSnapshot(body)
+	policy, err := c.parse(body)
 	if err != nil {
 		return false, err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.revoked {
-		return false, ErrKeyRevoked
-	}
-	if c.closed {
-		return false, ErrClientClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	if _, err := c.cacheOp("save", tag, body); err != nil {
+		return false, err
+	}
+	if err := c.accept(ctx, policy, tag, time.Now()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *Client) parse(body []byte) (*snapshot, error) {
+	policy, err := newSnapshot(body)
+	if err != nil {
+		return nil, err
+	}
 	var scope []string
 	if json.Unmarshal([]byte(policy.scope), &scope) != nil || len(scope) != 3 || scope[1] != c.config.environment || scope[2] != c.config.applicationID {
-		return false, ErrInvalidPolicy
+		return nil, ErrInvalidPolicy
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if c.policy != nil && c.policy.scope != policy.scope {
-		return false, ErrInvalidPolicy
+		return nil, ErrInvalidPolicy
 	}
+	return policy, nil
+}
+
+func (c *Client) accept(ctx context.Context, policy *snapshot, tag string, confirmed time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.revoked {
+		return ErrKeyRevoked
+	}
+	if c.closed {
+		return ErrClientClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.confirmedAt = confirmed
 	if c.policy == nil {
 		c.usage.last = time.Now()
 	}
 	c.policy, c.etag = policy, tag
 	c.usage.prune(policy)
-	return true, nil
+	return nil
 }
 
 func validETag(tag string) bool {
@@ -391,5 +490,12 @@ func (c *Client) Close(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	return nil
+	c.mu.RLock()
+	revoked := c.revoked
+	c.mu.RUnlock()
+	if revoked {
+		_, _ = c.cacheOp("revoke", "", nil)
+	}
+	_, err := c.cacheOp("close", "", nil)
+	return err
 }

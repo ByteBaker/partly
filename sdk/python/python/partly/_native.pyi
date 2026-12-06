@@ -3,7 +3,7 @@
 
 from typing import Self, final
 
-__all__ = ["Snapshot", "MAX_POLICY_BYTES", "PartlyError", "FlagNotFoundError", "InvalidContextError", "ContextTypeError", "InvalidPolicyError", "ResultTypeError", "NamedTypeError"]
+__all__ = ["PolicyCache", "Snapshot", "MAX_POLICY_BYTES", "PartlyError", "FlagNotFoundError", "InvalidContextError", "ContextTypeError", "InvalidPolicyError", "ResultTypeError", "NamedTypeError"]
 
 MAX_POLICY_BYTES: int
 
@@ -35,3 +35,8 @@ class Snapshot:
     def application_id(self) -> str: ...
     def evaluate(self, key: str, context: object) -> bool: ...
     def resolve(self, key: str, context: object, kind: str, expected_type: str | None) -> str: ...
+
+@final
+class PolicyCache:
+    def __new__(cls, directory: str, origin: str, environment: str, application: str, key: str) -> Self: ...
+    def run(self, op: str, etag: str, body: bytes) -> str: ...

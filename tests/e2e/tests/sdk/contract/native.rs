@@ -59,8 +59,22 @@ pub(super) async fn contract(language: &str) -> Result {
     ] {
         admin.flag("development",name,json!({"mode":"custom","action":"enable","groups":[[{"k":"value","op":op,"v":value}]]})).await?;
     }
-    driver.build(&server, &key, 3600.0, false).await?;
+    let mut config = json!({"url":server.url,"key":key["secret"],"environment":key["environment"],
+        "application_id":key["application_id"],"interval":3600,"timeout":1,
+        "cache_dir":server.directory.path().join("cache"),"ca_bundle":server.ca});
+    assert_eq!(
+        driver.call("build", config.clone()).await?,
+        json!({"ok":true})
+    );
+    driver.simple("init", json!({"ok":true})).await?;
+    driver.simple("close", json!({"ok":true})).await?;
+    config.as_object_mut().unwrap().remove("ca_bundle");
+    assert_eq!(driver.call("build", config).await?, json!({"ok":true}));
     driver.simple("init", json!({"error":"refresh"})).await?;
+    assert_eq!(
+        driver.evaluate("always", json!({})).await?,
+        json!({"error":"policy_not_ready"})
+    );
     driver.simple("close", json!({"ok":true})).await?;
     driver.build(&server, &key, 3600.0, true).await?;
     driver.simple("init", json!({"ok":true})).await?;

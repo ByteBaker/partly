@@ -23,6 +23,13 @@ pub extern "C" fn partly_snapshot_has_flag(_: *const u8,_: *const u8,_: usize)->
 pub unsafe extern "C" fn partly_snapshot_free(snapshot: *mut u8) {drop(Box::from_raw(snapshot));}
 #[no_mangle]
 pub unsafe extern "C" fn partly_string_free(value: *mut c_char) {drop(CString::from_raw(value));}
+// This relinking fixture runs with persistence disabled.
+#[no_mangle]
+pub extern "C" fn partly_cache_new(_: *const c_char, _: *const c_char, _: *const c_char, _: *const c_char, _: *const c_char) -> *mut u8 { std::process::abort() }
+#[no_mangle]
+pub extern "C" fn partly_cache_run(_: *const u8, _: *const c_char, _: *const c_char, _: *const u8, _: usize) -> *mut c_char { std::process::abort() }
+#[no_mangle]
+pub extern "C" fn partly_cache_free(_: *mut u8) { std::process::abort() }
 "##;
 
 #[tokio::test]

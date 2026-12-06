@@ -697,3 +697,94 @@ async def test_revocation_clears_policy_stops_poller_and_rejects_queued_refreshe
         assert requests == count
     finally:
         await client.aclose()
+
+
+async def test_persistent_cache_limits_offline_init_and_retains_diagnostics(tmp_path):
+    from partly import AuthenticationError, KeyRevokedError
+
+    directory = tmp_path / "cache"
+    builder = (Client.builder().url("http://partly.test").environment("development").application_id("app_test")
+               .secret_key("test-key").cache_dir(directory).poll_interval(0.01))
+    status = 200
+    revoked = False
+    requests = []
+    received = asyncio.Event()
+
+    def client():
+        def handler(request):
+            received.set()
+            requests.append(request.headers.get("if-none-match"))
+            code = 304 if status == 200 and requests[-1] else status
+            return httpx.Response(code, headers={"etag": '"one"', "retry-after": "120",
+                                                  "x-partly-error": "key_revoked" if revoked else ""}, json=POLICY)
+        instance = builder.build()
+        instance._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return instance
+
+    writer, contender = client(), client()
+    assert not directory.exists()
+    incompatible = client()
+    try:
+        await incompatible._cache_op("save", '"future"', b'{"schema_version":999}')
+        status = 503
+        with pytest.raises(RefreshError) as outage:
+            await incompatible.init()
+        assert incompatible.last_refresh_error is outage.value
+        assert incompatible.last_cache_error == "invalid cache"
+        with pytest.raises(PolicyNotReadyError):
+            incompatible.has_flag("checkout")
+    finally:
+        await incompatible.aclose()
+    try:
+        status = 403
+        with pytest.raises(AuthenticationError):
+            await writer.init()
+        status = 200
+        await contender.init()
+        assert contender.last_cache_error and contender.has_flag("checkout")
+        await writer.aclose()
+        await contender.refresh()
+        assert contender.last_cache_error is None
+        assert not await contender.refresh() and requests[-1] == '"one"'
+    finally:
+        await writer.aclose()
+        await contender.aclose()
+    cold = client()
+    try:
+        status = 403
+        with pytest.raises(AuthenticationError):
+            await cold.init()
+        with pytest.raises(PolicyNotReadyError):
+            cold.has_flag("checkout")
+        requests.clear()
+        status = 503
+        await cold.init()
+        assert cold.last_confirmed_at is not None and isinstance(cold.last_refresh_error, RefreshError)
+        assert cold.has_flag("checkout")
+        await asyncio.sleep(0.06)
+        assert requests == [None]
+        status = 304
+        assert not await cold.refresh()
+        assert requests[-1] == '"one"' and cold.last_refresh_error is None and cold.last_cache_error is None
+        received.clear()
+        await asyncio.wait_for(received.wait(), 1)
+        status = 429
+        with pytest.raises(RefreshError):
+            await cold.refresh()
+        count = len(requests)
+        await asyncio.sleep(0.06)
+        assert len(requests) == count
+        status, revoked = 401, True
+        with pytest.raises(KeyRevokedError):
+            await cold.refresh()
+    finally:
+        await cold.aclose()
+    restarted = client()
+    try:
+        status, revoked = 403, False
+        requests.clear()
+        with pytest.raises(KeyRevokedError):
+            await restarted.init()
+        assert restarted.last_confirmed_at is None and not requests
+    finally:
+        await restarted.aclose()

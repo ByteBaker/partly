@@ -280,3 +280,130 @@ fn application_scope_is_required_and_validated() {
             .is_err()
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn configured_cache_restores_only_after_transient_errors() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let cache_dir = dir.path().join("cache");
+    let make_client = || {
+        Client::builder()
+            .url(&origin)
+            .environment("dev")
+            .application_id("app")
+            .secret_key("key")
+            .cache_dir(&cache_dir)
+            .build()
+            .unwrap()
+    };
+    let seed = make_client();
+    assert!(!cache_dir.exists());
+    let body = r#"{"schema_version":1,"project":"default","environment":"dev","application_id":"app","revision":2,"flags":{"checkout":{"mode":"enabled"}}}"#;
+    let peer = tokio::spawn(async move {
+        for (status, bytes) in [
+            ("200 OK", body),
+            ("429 Busy", ""),
+            ("401 Unauthorized", ""),
+            ("200 OK", "{"),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 2048];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket.write_all(format!("HTTP/1.1 {status}\r\nETag: \"tag\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}", bytes.len()).as_bytes()).await.unwrap();
+        }
+    });
+    seed.init().await.unwrap();
+    assert_eq!(seed.last_cache_error(), None);
+    seed.close().await.unwrap();
+    let restored = make_client();
+    restored.init().await.unwrap();
+    assert!(restored.has_flag("checkout").unwrap());
+    assert!(restored.last_confirmed_at().is_some());
+    assert!(restored.last_refresh_error().is_some());
+    restored.close().await.unwrap();
+    for auth in [true, false] {
+        let denied = make_client();
+        let err = denied.init().await.unwrap_err();
+        assert!(if auth {
+            matches!(err, Error::Authentication)
+        } else {
+            matches!(err, Error::InvalidPolicy(_))
+        });
+        assert!(matches!(
+            denied.has_flag("checkout"),
+            Err(Error::PolicyNotReady)
+        ));
+        denied.close().await.unwrap();
+    }
+    peer.await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unchanged_policy_repairs_a_temporary_cache_write_failure() {
+    use partly::cache::PolicyCache;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("private");
+    let writer = PolicyCache::new(&cache, &origin, "dev", "app", "key").unwrap();
+    writer.run("check", "", &[]).unwrap();
+    let make_client = || {
+        Client::builder()
+            .url(&origin)
+            .environment("dev")
+            .application_id("app")
+            .secret_key("key")
+            .cache_dir(&cache)
+            .build()
+            .unwrap()
+    };
+    let peer = tokio::spawn(async move {
+        let body = r#"{"schema_version":1,"project":"default","environment":"dev","application_id":"app","revision":1,"flags":{}}"#;
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut headers = tokio::io::BufReader::new(&mut socket);
+            let mut line = String::new();
+            let mut conditional = false;
+            loop {
+                assert!(headers.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                conditional |= line.to_ascii_lowercase().starts_with("if-none-match:");
+                line.clear();
+            }
+            let (status, bytes) = if conditional {
+                ("304 Not Modified", "")
+            } else {
+                ("200 OK", body)
+            };
+            socket.write_all(format!("HTTP/1.1 {status}\r\nETag: \"one\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}", bytes.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let client = make_client();
+    client.init().await.unwrap();
+    assert_eq!(client.last_cache_error(), Some("cache unavailable"));
+    drop(writer);
+    assert!(client.refresh().await.unwrap());
+    assert_eq!(client.last_cache_error(), None);
+    assert!(!client.refresh().await.unwrap());
+    client.close().await.unwrap();
+    peer.await.unwrap();
+    let restarted = make_client();
+    restarted.init().await.unwrap();
+    assert!(!restarted.has_flag("unassigned").unwrap());
+    restarted.close().await.unwrap();
+}

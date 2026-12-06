@@ -38,13 +38,18 @@ impl Inner {
     }
 
     async fn request(&self) -> Result<bool, Error> {
+        *self.retry_after.lock().unwrap() = None;
         let http = self.http.lock().unwrap().as_ref().unwrap().clone();
-        let etag = self
-            .accepted
-            .read()
-            .unwrap()
-            .as_ref()
-            .map(|a| a.etag.clone());
+        // A full response can repair a failed cache write even when the policy is unchanged.
+        let etag = if self.last_cache_error.lock().unwrap().is_some() {
+            None
+        } else {
+            self.accepted
+                .read()
+                .unwrap()
+                .as_ref()
+                .map(|a| a.etag.clone())
+        };
         let mut request = http
             .get(self.endpoint.clone())
             .bearer_auth(&self.config.key)
@@ -56,7 +61,7 @@ impl Inner {
         let mut response = request
             .send()
             .await
-            .map_err(|_| Error::Refresh("network or TLS failure"))?;
+            .map_err(crate::polling::network_error)?;
         let status = response.status().as_u16();
         if status == 401
             && response
@@ -64,11 +69,18 @@ impl Inner {
                 .get("x-partly-error")
                 .is_some_and(|v| v == "key_revoked")
         {
-            self.revoke();
+            self.revoke().await;
             return Err(Error::KeyRevoked);
         }
         if matches!(status, 401 | 403) {
             return Err(Error::Authentication);
+        }
+        if status == 429 || (500..600).contains(&status) {
+            *self.retry_after.lock().unwrap() =
+                response.headers().get(header::RETRY_AFTER).and_then(|v| {
+                    crate::polling::retry_after(v.to_str().ok()?, std::time::SystemTime::now())
+                });
+            return Err(Error::Refresh(crate::polling::TRANSIENT));
         }
         let tag = response
             .headers()
@@ -82,9 +94,10 @@ impl Inner {
                     "unchanged response has no matching policy".into(),
                 ));
             }
+            self.cache_op("confirm", etag.unwrap(), Vec::new()).await?;
             let _accepted = self.accepted.read().unwrap();
             self.check_open()?;
-            *self.last_error.write().unwrap() = None;
+            self.confirmed();
             return Ok(false);
         }
         if status != 200 {
@@ -97,17 +110,19 @@ impl Inner {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| Error::Refresh("incomplete download"))?
+            .map_err(crate::polling::network_error)?
         {
             if body.len() + chunk.len() > MAX_POLICY_BYTES {
                 return Err(Error::InvalidPolicy("policy exceeds 1 MiB".into()));
             }
             body.extend_from_slice(&chunk);
         }
-        let policy = tokio::task::spawn_blocking(move || Policy::from_json(&body))
-            .await
-            .map_err(|_| Error::Refresh("validation task failed"))?
-            .map_err(|_| Error::InvalidPolicy("policy validation failed".into()))?;
+        let (policy, body) = tokio::task::spawn_blocking(move || {
+            Policy::from_json(&body).map(|policy| (policy, body))
+        })
+        .await
+        .map_err(|_| Error::Refresh("validation task failed"))?
+        .map_err(|_| Error::InvalidPolicy("policy validation failed".into()))?;
         self.check_open()?;
         if policy.environment != self.config.environment
             || policy.application_id != self.config.application_id
@@ -116,19 +131,20 @@ impl Inner {
                 "policy does not match configured scope".into(),
             ));
         }
-        let mut accepted = self.accepted.write().unwrap();
-        self.check_open()?;
-        if accepted.as_ref().is_some_and(|a| {
+        if self.accepted.read().unwrap().as_ref().is_some_and(|a| {
             a.policy.project != policy.project || a.policy.environment != policy.environment
         }) {
             return Err(Error::InvalidPolicy("policy scope changed".into()));
         }
+        self.cache_op("save", tag.clone(), body).await?;
+        let mut accepted = self.accepted.write().unwrap();
+        self.check_open()?;
         self.usage.lock().unwrap().prune(&policy);
         *accepted = Some(Accepted {
             policy: Arc::new(policy),
             etag: tag,
         });
-        *self.last_error.write().unwrap() = None;
+        self.confirmed();
         Ok(true)
     }
 }

@@ -4,7 +4,7 @@ Go handles HTTP and polling; a statically linked Rust library evaluates policies
 
 ## Use a release archive
 
-The OpenFeature integration requires Go 1.26+ and a C compiler with cgo enabled. Native-only use supports Go 1.22+. Download the archive for your platform from [GitHub Releases](https://github.com/ByteBaker/partly/releases) once assets are published. Extract it into `third_party/partly-go` in your application, then add:
+The OpenFeature integration requires Go 1.26+ and a C compiler with cgo enabled. Native-only use supports Go 1.22+. Download the archive for your platform from [GitHub Releases](https://github.com/ByteBaker/partly/releases). Extract it into `third_party/partly-go` in your application, then add:
 
 ```go
 require (
@@ -18,6 +18,8 @@ replace github.com/ByteBaker/partly/sdk/go/openfeature => ./third_party/partly-g
 The archive includes its Rust library under `native/`; consumers do not need Rust or the Partly checkout. Supported targets are macOS ARM64 and Linux x86_64. The module paths point to GitHub, but plain `go get` cannot supply the native library yet; use the archive and replacements above.
 
 Go 1.22 is the compatibility minimum. Use a supported Go release with current security patches for production; CI builds and scans with Go 1.27.4.
+
+The next release workflow also tests versioned native and OpenFeature modules from a local Go proxy. This candidate path supplies the static libraries without a local replacement. See the [Go installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
 
 ## Build from source
 
@@ -39,7 +41,7 @@ Build with `NewClientBuilder().URL(url).Environment(env).ApplicationID(appID).Se
 
 | Method | Behavior |
 | --- | --- |
-| `Init(ctx)` | Downloads the first policy and starts one poller; safe to retry after failure |
+| `Init(ctx)` | Loads the first policy and starts one poller; safe to retry after failure |
 | `Evaluate(flag, map[string]any)` | Returns `Enabled` or `Disabled`, plus a separate error |
 | `Refresh(ctx)` | Returns `true` for an accepted update, `false` for an unchanged response |
 | `Close(ctx)` | Cancels downloads and stops polling; safe to repeat |
@@ -73,6 +75,14 @@ A confirmed revoked-key response clears policy and ETag, stops polling, and make
 The optional `github.com/ByteBaker/partly/sdk/go/openfeature` module requires Go 1.26+; the native SDK still supports Go 1.22+. Initialize the native client once, then register `openfeature.New(client)` with the official OpenFeature SDK. Registration makes no network requests; evaluations use the same local policy.
 
 OpenFeature returns your fallback together with an error when evaluation fails. Keep the native client for refresh and close it at shutdown. See the [integration guide](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#go) and [tested compatibility](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#coverage-and-limits).
+
+## Start during an outage
+
+Add `.CacheDir("/var/lib/my-app/partly")` to the builder to keep the last accepted policy on disk. Use a private directory owned by the application account (mode `0700`). The SDK creates the directory on first use. Each origin, environment, application ID and API Key has its own cache. One client at a time can write each cache. Other clients can keep using live policies while the writer holds the lock.
+
+Startup contacts the control plane first. On a connection failure, timeout, HTTP 429 or HTTP 5xx, the SDK can start from a validated cached policy. Without a usable copy, startup fails. Rejected credentials, certificate verification failures and invalid responses fail startup. A confirmed revocation clears the in-memory policy and writes a marker that blocks future starts with the old key. If the disk write fails, another offline process can still load the old policy. Use a fresh cache directory, or restore write access and confirm revocation online before restarting offline.
+
+The cache has no expiry. Read `LastConfirmedAt()` (a Go time.Time) for the last server confirmation, `LastRefreshError()` for the latest refresh failure, and `LastCacheError()` for disk errors. After a disk error, refresh requests the full policy until it can save a fresh copy. During an outage, a cached policy can predate a change or revocation. Polling continues with a randomized, increasing delay after transient failures. A valid `Retry-After` sets a minimum delay of up to 24 hours. A successful refresh restores the configured interval.
 
 ## Flag usage reporting
 

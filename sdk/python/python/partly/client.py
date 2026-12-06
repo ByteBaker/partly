@@ -6,19 +6,27 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import ssl
+from email.utils import parsedate_to_datetime
 from enum import Enum
 from itertools import islice
 from threading import Lock
-from time import monotonic
-from typing import Never, Self, cast
+from time import monotonic, time
+from typing import Never, Self, TypedDict, cast
 from urllib.parse import urlsplit
 
 import certifi
 import httpx
 
-from ._native import MAX_POLICY_BYTES, InvalidPolicyError, PartlyError, Snapshot
+from ._native import (
+    MAX_POLICY_BYTES,
+    InvalidPolicyError,
+    PartlyError,
+    PolicyCache,
+    Snapshot,
+)
 from .values import Context, Record, Resolution
 
 logger = logging.getLogger("partly")
@@ -48,6 +56,26 @@ class RefreshError(PartlyError):
     """The control plane could not provide a policy."""
 
 
+class _CacheEntry(TypedDict, total=False):
+    body: str
+    etag: str
+    confirmed_at: int
+    error: str
+
+
+class _TransientError(RefreshError):
+    def __init__(self, message: str, retry_after: str = "") -> None:
+        super().__init__(message)
+        self.delay = 0.0
+        if retry_after.isascii() and retry_after.isdecimal():
+            self.delay = min(86400.0, float(retry_after))
+        elif retry_after:
+            try:
+                self.delay = min(86400.0, max(0.0, parsedate_to_datetime(retry_after).timestamp() - time()))
+            except (ValueError, OverflowError, OSError, TypeError):
+                pass
+
+
 class ClientClosedError(PartlyError):
     """A closed client cannot be initialized or refreshed again."""
 
@@ -61,6 +89,7 @@ class ClientBuilder:
         self._interval = 30.0
         self._timeout = 5.0
         self._ca_bundle: str | os.PathLike[str] | None = None
+        self._cache_dir: str | None = None
 
     def url(self, value: str) -> Self:
         self._url = value
@@ -84,6 +113,13 @@ class ClientBuilder:
 
     def timeout(self, seconds: float) -> Self:
         self._timeout = seconds
+        return self
+
+    def cache_dir(self, path: str | os.PathLike[str]) -> Self:
+        value = os.fspath(path)
+        if not isinstance(value, str) or not value or "\0" in value:
+            raise ValueError("Supply a nonempty cache directory path")
+        self._cache_dir = value
         return self
 
     def ca_bundle(self, path: str | os.PathLike[str]) -> Self:
@@ -125,13 +161,13 @@ class ClientBuilder:
                 raise ValueError("Supply a CA bundle path as a string or PathLike") from None
             if not isinstance(ca_bundle, str) or not ca_bundle or "\0" in ca_bundle:
                 raise ValueError("Supply a non-empty CA bundle path without null characters")
-        return Client(self._url.rstrip("/"), self._secret_key, self._interval, self._timeout, self._environment, self._application_id, ca_bundle)
+        return Client(self._url.rstrip("/"), self._secret_key, self._interval, self._timeout, self._environment, self._application_id, ca_bundle, self._cache_dir)
 
 
 class Client:
     """Reuse one client per application process and event loop."""
 
-    def __init__(self, url: str, secret_key: str, interval: float, timeout: float, environment: str, application_id: str, ca_bundle: str | None = None) -> None:
+    def __init__(self, url: str, secret_key: str, interval: float, timeout: float, environment: str, application_id: str, ca_bundle: str | None = None, cache_dir: str | None = None) -> None:
         self._url = url
         self._environment = environment
         self._application_id = application_id
@@ -139,6 +175,12 @@ class Client:
         self._interval = interval
         self._timeout = timeout
         self._ca_bundle = ca_bundle
+        self._cache = PolicyCache(cache_dir, url, environment, application_id, secret_key) if cache_dir else None
+        self.last_confirmed_at: int | None = None
+        self.last_cache_error: str | None = None
+        self._failures = 0
+        self._next_poll = 0.0
+        self._reschedule = asyncio.Event()
         self._http: httpx.AsyncClient | None = None
         self._snapshot: Snapshot | None = None
         self._etag: str | None = None
@@ -164,6 +206,8 @@ class Client:
             self._check_open()
             if self._snapshot is not None:
                 return
+            await self._cache_op("check")
+            self._check_open()
             if self._http is None:
                 try:
                     verify = await asyncio.to_thread(
@@ -175,10 +219,24 @@ class Client:
                     raise error from None
                 self._check_open()
                 self._http = httpx.AsyncClient(timeout=self._timeout, verify=verify, follow_redirects=False, trust_env=False)
-            await self._download()
+            try:
+                await self._download()
+            except _TransientError as network_error:
+                cached = await self._cache_op("load")
+                if "body" not in cached:
+                    raise
+                try:
+                    self._snapshot = await self._parse(cached["body"].encode())
+                except InvalidPolicyError:
+                    self._check_open()
+                    self.last_cache_error = "invalid cache"
+                    raise network_error from None
+                self._etag = cached["etag"]
+                self.last_confirmed_at = cached["confirmed_at"]
             self._check_open()
             self._loop = asyncio.get_running_loop()
             self._usage_due = monotonic() + 60
+            self._schedule()
             self._poll_task = asyncio.create_task(self._poll(), name="partly-refresh")
 
     async def refresh(self) -> bool:
@@ -186,7 +244,10 @@ class Client:
             self._check_open()
             if self._snapshot is None:
                 raise PolicyNotReadyError("Await client.init() before refreshing")
-            return await self._download()
+            try:
+                return await self._download()
+            finally:
+                self._schedule()
 
     def evaluate(self, flag_key: str, *, context: dict[str, str | int | float | bool] | None = None) -> Decision:
         snapshot = self._evaluation_snapshot(flag_key)
@@ -247,6 +308,7 @@ class Client:
         with self._usage_lock:
             self._revoked = True
             self._snapshot, self._etag = None, None
+            self.last_confirmed_at = None
             self._usage_pending.clear()
         self.last_refresh_error = error
         for task in (self._poll_task, self._usage_task):
@@ -293,6 +355,7 @@ class Client:
                 async with self._http.stream("POST", f"{self._url}/api/usage", headers=self._headers(), json={"flags": batch}) as response:
                     if response.status_code == 401 and response.headers.get("x-partly-error") == "key_revoked":
                         self._revoke(KeyRevokedError("API Key revoked; build a new client with a valid key"))
+                        await self._cache_op("revoke")
                     elif response.status_code != 204:
                         raise RefreshError("Usage request was not accepted")
         except (PartlyError, httpx.HTTPError, asyncio.TimeoutError):
@@ -304,25 +367,48 @@ class Client:
             with self._usage_lock:
                 self._usage_scheduled = False
 
+    async def _cache_op(self, op: str, etag: str = "", body: bytes = b"") -> _CacheEntry:
+        if self._cache is None:
+            return {}
+        result: _CacheEntry = json.loads(await asyncio.to_thread(self._cache.run, op, etag, body))
+        if result.get("error") == "key_revoked":
+            error = KeyRevokedError("API Key revoked; build a new client with a valid key")
+            self._revoke(error)
+            raise error
+        if op != "close":
+            self.last_cache_error = result.get("error")
+        return result
+
+    async def _parse(self, body: bytes) -> Snapshot:
+        try:
+            snapshot = await asyncio.to_thread(Snapshot, body)
+        except InvalidPolicyError:
+            raise InvalidPolicyError("Policy validation failed") from None
+        self._check_open()
+        if (snapshot.environment, snapshot.application_id) != (self._environment, self._application_id):
+            raise InvalidPolicyError("Policy does not match the configured environment and application")
+        if self._snapshot is not None and snapshot.project != self._snapshot.project:
+            raise InvalidPolicyError("Policy project or environment changed unexpectedly")
+        return snapshot
+
     async def _download(self) -> bool:
         try:
             downloaded = await asyncio.wait_for(self._request(), timeout=self._timeout)
             self._check_open()
             if downloaded is None:
+                assert self._etag is not None
+                await self._cache_op("confirm", self._etag)
+                self._check_open()
                 self.last_refresh_error = None
+                self.last_confirmed_at = int(time())
                 return False
             body, etag = downloaded
-            try:
-                snapshot = await asyncio.to_thread(Snapshot, body)
-            except InvalidPolicyError:
-                raise InvalidPolicyError("Policy validation failed") from None
+            snapshot = await self._parse(body)
+            await self._cache_op("save", etag, body)
             self._check_open()
-            if (snapshot.environment, snapshot.application_id) != (self._environment, self._application_id):
-                raise InvalidPolicyError("Policy does not match the configured environment and application")
-            if self._snapshot is not None and snapshot.project != self._snapshot.project:
-                raise InvalidPolicyError("Policy project or environment changed unexpectedly")
         except KeyRevokedError as error:
             self._revoke(error)
+            await self._cache_op("revoke")
             raise
         except PartlyError as error:
             if self._revoked:
@@ -333,7 +419,13 @@ class Client:
             if self._revoked:
                 self._check_open()
             # Do not include response bodies, URLs, or credentials in diagnostics.
-            failure = RefreshError(f"Policy request failed ({type(error).__name__})")
+            cause: BaseException | None = error
+            transient = isinstance(error, (httpx.NetworkError, httpx.TimeoutException, asyncio.TimeoutError))
+            while transient and cause is not None:
+                transient = not isinstance(cause, ssl.SSLError)
+                cause = cause.__cause__ or cause.__context__
+            kind = _TransientError if transient else RefreshError
+            failure = kind(f"Policy request failed ({type(error).__name__})")
             self.last_refresh_error = failure
             raise failure from None
         # Commit only after download, response cleanup, and validation all succeed.
@@ -342,6 +434,7 @@ class Client:
             self._snapshot, self._etag = snapshot, etag
             self._usage_pending = {flag: None for flag in self._usage_pending if snapshot.contains_flag(flag)}
         self.last_refresh_error = None
+        self.last_confirmed_at = int(time())
         return True
 
     def _headers(self) -> dict[str, str]:
@@ -351,7 +444,7 @@ class Client:
         assert self._http is not None, "init must configure HTTP before downloading"
         headers = self._headers()
         headers["Accept-Encoding"] = "identity"
-        if self._etag is not None:
+        if self._etag is not None and self.last_cache_error is None:
             headers["If-None-Match"] = self._etag
         async with self._http.stream("GET", f"{self._url}/api/policy", headers=headers) as response:
             if response.status_code == 401 and response.headers.get("x-partly-error") == "key_revoked":
@@ -359,9 +452,11 @@ class Client:
             if response.status_code in (401, 403):
                 raise AuthenticationError("SDK key rejected by the control plane")
             if response.status_code == 304:
-                if self._snapshot is None or response.headers.get("etag", self._etag) != self._etag:
+                if "If-None-Match" not in headers or response.headers.get("etag", self._etag) != self._etag:
                     raise InvalidPolicyError("Unchanged response has no matching local policy")
                 return None
+            if response.status_code == 429 or 500 <= response.status_code < 600:
+                raise _TransientError(f"Policy request returned HTTP {response.status_code}", response.headers.get("retry-after", ""))
             if response.status_code != 200:
                 raise RefreshError(f"Policy request returned HTTP {response.status_code}")
             if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
@@ -377,11 +472,36 @@ class Client:
                     raise InvalidPolicyError("Policy exceeds the 1 MiB POC limit")
             return bytes(body), etag
 
+    def _schedule(self) -> None:
+        delay = self._interval
+        if isinstance(self.last_refresh_error, _TransientError):
+            self._failures = min(6, self._failures + 1)
+            ceiling = min(max(delay, 300.0), delay * 2**self._failures)
+            delay = max(delay, self.last_refresh_error.delay, random.uniform(ceiling / 2, ceiling))
+        else:
+            self._failures = 0
+        self._next_poll = asyncio.get_running_loop().time() + delay
+        self._reschedule.set()
+
     async def _poll(self) -> None:
+        loop = asyncio.get_running_loop()
         while True:
-            await asyncio.sleep(self._interval)
+            self._reschedule.clear()
             try:
-                await self.refresh()
+                async with asyncio.timeout_at(self._next_poll):
+                    await self._reschedule.wait()
+                continue
+            except TimeoutError:
+                pass
+            try:
+                async with self._lock:
+                    if loop.time() < self._next_poll:
+                        continue
+                    self._check_open()
+                    try:
+                        await self._download()
+                    finally:
+                        self._schedule()
             except KeyRevokedError as error:
                 logger.warning("Background refresh stopped: %s", error)
                 return
@@ -393,13 +513,15 @@ class Client:
             self._closed = True
             self._usage_pending.clear()
         if self._usage_task is not None:
-            self._usage_task.cancel()
+            if not self._revoked:
+                self._usage_task.cancel()
             try:
                 await self._usage_task
             except asyncio.CancelledError:
                 pass
         if self._poll_task is not None:
-            self._poll_task.cancel()
+            if not self._revoked:
+                self._poll_task.cancel()
             try:
                 await self._poll_task
             except asyncio.CancelledError:
@@ -407,4 +529,7 @@ class Client:
         async with self._lock:
             if self._http is not None:
                 await self._http.aclose()
+            if self._revoked:
+                await self._cache_op("revoke")
+            await self._cache_op("close")
         # The accepted policy remains usable for local evaluation after network shutdown.

@@ -24,6 +24,7 @@ impl Default for ClientBuilder {
             interval: Duration::from_secs(30),
             timeout: Duration::from_secs(5),
             ca: None,
+            cache_dir: None,
         }
     }
 }
@@ -53,6 +54,11 @@ impl ClientBuilder {
         self.timeout = value;
         self
     }
+    pub fn cache_dir(mut self, value: impl Into<PathBuf>) -> Self {
+        self.cache_dir = Some(value.into());
+        self
+    }
+
     pub fn ca_bundle(mut self, value: impl Into<PathBuf>) -> Self {
         self.ca = Some(value.into());
         self
@@ -93,10 +99,38 @@ impl ClientBuilder {
         if self.ca.as_ref().is_some_and(|p| p.as_os_str().is_empty()) {
             return Err(Error::Configuration("CA bundle path must not be empty"));
         }
+        if self
+            .cache_dir
+            .as_ref()
+            .is_some_and(|p| p.as_os_str().is_empty())
+        {
+            return Err(Error::Configuration("Cache directory must not be empty"));
+        }
+        let cache = self
+            .cache_dir
+            .as_ref()
+            .map(|dir| {
+                crate::cache::PolicyCache::new(
+                    dir,
+                    &self.url,
+                    &self.environment,
+                    &self.application_id,
+                    &self.key,
+                )
+                .map(Arc::new)
+            })
+            .transpose()
+            .map_err(Error::Configuration)?;
         let (closed, _) = watch::channel(false);
+        let (schedule, _) = watch::channel((0, self.interval));
         Ok(Client {
             inner: Arc::new(Inner {
                 config: self,
+                cache,
+                last_cache_error: Mutex::default(),
+                last_confirmed_at: Mutex::default(),
+                retry_after: Mutex::default(),
+                schedule,
                 endpoint: url.join("api/policy")?,
                 http: Mutex::new(None),
                 accepted: RwLock::new(None),

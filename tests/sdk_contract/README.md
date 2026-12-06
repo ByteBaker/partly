@@ -32,7 +32,7 @@ To verify release packages, set `PARTLY_SDK_PACKAGES` to the output of `scripts/
 - Every rule operator, AND/OR groups, both match actions, and explicit errors for unknown flags, missing context, and wrong types.
 - Exact large integers, floating-point comparisons, and structured type-error details across languages.
 - Unchanged and changed refresh responses, environment isolation, and background polling.
-- Ordinary outages preserve accepted policies; cold starts fail. Confirmed key revocation clears the policy and stops evaluation.
+- An ordinary outage preserves the in-memory policy. With a private cache directory, fresh native and OpenFeature processes can also initialize during the outage. An empty, damaged or differently scoped cache cannot start the client. After reconnecting, a restored server's policy takes effect even when its revision is lower. Confirmed revocation prevents the next offline process from using the cache.
 - Invalid or oversized policy responses, invalid ETags, changed scope, redirects, and whole-download timeouts. Rejected responses preserve both the last policy and its ETag.
 - Repeated shutdown, local evaluation after closing, and rejected network operations after closing.
 
@@ -50,7 +50,7 @@ Drivers read one JSON command per line from stdin and write one JSON result per 
 
 | Command | Inputs | Successful result |
 | --- | --- | --- |
-| `build` | `url`, `key`, `environment`, `application_id`, `interval`, `timeout`, optional `ca_bundle`; times in seconds | `{"ok": true}` |
+| `build` | `url`, `key`, `environment`, `application_id`, `interval`, `timeout`, optional `ca_bundle` and `cache_dir`. Times are in seconds. | `{"ok": true}` |
 | `init` | None | `{"ok": true}` |
 | `evaluate` | `flag`, `context` | `{"decision": "enabled"}` or `{"decision": "disabled"}` |
 | `refresh` | None | `{"updated": true}` or `{"updated": false}` |

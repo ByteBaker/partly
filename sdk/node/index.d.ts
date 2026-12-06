@@ -30,6 +30,7 @@ export class ClientBuilder {
   applicationId(value: string): this;
   pollInterval(seconds: number): this;
   timeout(seconds: number): this;
+  cacheDir(path: string): this;
   caBundle(path: string): this;
   build(): Client;
 }
@@ -37,6 +38,8 @@ export class Client {
   hasFlag(flag: string): boolean;
   private constructor();
   static builder(): ClientBuilder;
+  readonly lastConfirmedAt: number | null;
+  readonly lastCacheError: string | null;
   readonly lastRefreshError: PartlyError | null;
   init(): Promise<void>;
   refresh(): Promise<boolean>;

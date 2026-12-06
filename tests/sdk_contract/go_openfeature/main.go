@@ -31,6 +31,7 @@ func run() error {
 		var command struct {
 			Op, URL, Key, Environment, Flag, Kind string
 			ApplicationID                         string `json:"application_id"`
+			CacheDir                              string `json:"cache_dir"`
 			Context                               map[string]any
 			Fallback                              any
 		}
@@ -41,8 +42,12 @@ func run() error {
 		var err error
 		switch command.Op {
 		case "build":
-			native, err = partly.NewClientBuilder().URL(command.URL).Environment(command.Environment).
-				ApplicationID(command.ApplicationID).SecretKey(command.Key).PollInterval(time.Hour).Build()
+			builder := partly.NewClientBuilder().URL(command.URL).Environment(command.Environment).
+				ApplicationID(command.ApplicationID).SecretKey(command.Key).PollInterval(time.Hour)
+			if command.CacheDir != "" {
+				builder = builder.CacheDir(command.CacheDir)
+			}
+			native, err = builder.Build()
 		case "init":
 			err = native.Init(ctx)
 			if err == nil {

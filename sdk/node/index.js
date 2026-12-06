@@ -22,6 +22,17 @@ class AuthenticationError extends PartlyError {}
 class KeyRevokedError extends AuthenticationError {}
 class InvalidPolicyError extends PartlyError {}
 class RefreshError extends PartlyError {}
+class TransientError extends RefreshError {
+  constructor(message, retryAfter) {
+    super(message);
+    let delay = 0;
+    if (typeof retryAfter === "string") {
+      if (/^\d+$/u.test(retryAfter)) delay = Number(retryAfter) * 1000;
+      else if (/[A-Za-z]/u.test(retryAfter)) delay = Date.parse(retryAfter) - Date.now();
+    }
+    this.delay = Math.max(0, Math.min(86400000, delay || 0));
+  }
+}
 class ClientClosedError extends PartlyError {}
 
 const Decision = Object.freeze({ ENABLED: "enabled", DISABLED: "disabled" });
@@ -38,6 +49,7 @@ class ClientBuilder {
   applicationId(value) { this.#options.applicationId = value; return this; }
   pollInterval(value) { this.#options.interval = value; return this; }
   timeout(value) { this.#options.timeout = value; return this; }
+  cacheDir(value) { this.#options.cacheDir = value; return this; }
   caBundle(value) { this.#options.ca = value; return this; }
   build() {
     const options = { ...this.#options };
@@ -63,6 +75,9 @@ class ClientBuilder {
     if (options.ca !== undefined && (typeof options.ca !== "string" || !options.ca || options.ca.includes("\0"))) {
       throw new TypeError("Supply a nonempty CA bundle path");
     }
+    if (options.cacheDir !== undefined && (typeof options.cacheDir !== "string" || !options.cacheDir || options.cacheDir.includes("\0"))) {
+      throw new TypeError("Supply a nonempty cache directory path");
+    }
     options.url = new URL("/api/policy", url);
     return new Client(options);
   }
@@ -71,19 +86,39 @@ class ClientBuilder {
 class Client {
   #options;
   #agent;
+  #cache;
+  #lastCacheError = null;
+  #lastConfirmedAt = null;
+  #failures = 0;
   #snapshot;
   #etag;
   #closed = false;
   #revoked = false;
   #queue = Promise.resolve();
   #timer;
+  #polling = false;
   #abort = new AbortController();
   #lastError = null;
   #usagePending = new Set();
   #usageTask;
   #usageDue = 0;
   #usageRetryAt = 0;
-  constructor(options) { this.#options = options; }
+  constructor(options) {
+    this.#options = options;
+    if (options.cacheDir) this.#cache = new native.PolicyCache(options.cacheDir, options.url.origin, options.environment, options.applicationId, options.key);
+  }
+  get lastConfirmedAt() { return this.#lastConfirmedAt; }
+  get lastCacheError() { return this.#lastCacheError; }
+  async #cacheOp(op, tag = "", body = Buffer.alloc(0)) {
+    if (!this.#cache) return {};
+    const result = JSON.parse(await this.#cache.run(op, tag, body));
+    if (result.error === "key_revoked") {
+      this.#revoke();
+      throw this.#lastError;
+    }
+    if (op !== "close") this.#lastCacheError = result.error ?? null;
+    return result;
+  }
   static builder() { return new ClientBuilder(); }
   get lastRefreshError() { return this.#lastError; }
   hasFlag(flag) {
@@ -101,6 +136,8 @@ class Client {
     return this.#serial(async () => {
       this.#checkOpen();
       if (this.#snapshot) return;
+      await this.#cacheOp("check");
+      this.#checkOpen();
       if (!this.#agent) {
         try {
           const ca = this.#options.ca ? await readFile(this.#options.ca) : tls.rootCertificates;
@@ -113,9 +150,27 @@ class Client {
           throw new RefreshError("Cannot load TLS trust certificates");
         }
       }
-      await this.#download();
+      try { await this.#download(); }
+      catch (error) {
+        if (!(error instanceof TransientError)) throw error;
+        const cached = await this.#cacheOp("load");
+        if (cached.body === undefined) throw error;
+        let snapshot;
+        try { snapshot = await this.#parse(Buffer.from(cached.body)); }
+        catch (invalid) {
+          if (!(invalid instanceof InvalidPolicyError)) throw invalid;
+          this.#checkOpen();
+          this.#lastCacheError = "invalid cache";
+          throw error;
+        }
+        this.#checkOpen();
+        this.#snapshot = snapshot;
+        this.#etag = cached.etag;
+        this.#lastConfirmedAt = cached.confirmed_at;
+      }
       this.#checkOpen();
       this.#usageDue = performance.now() + 60000;
+      this.#polling = true;
       this.#schedule();
     });
   }
@@ -127,24 +182,33 @@ class Client {
     });
   }
   #schedule() {
-    if (this.#closed || this.#revoked) return;
-    this.#timer = setTimeout(async () => {
-      try { await this.refresh(); } catch (error) { this.#lastError = error; }
-      this.#schedule();
-    }, this.#options.interval * 1000);
+    if (!this.#polling || this.#closed || this.#revoked) return;
+    let delay = this.#options.interval * 1000;
+    if (this.#lastError instanceof TransientError) {
+      this.#failures = Math.min(6, this.#failures + 1);
+      const ceiling = Math.min(Math.max(delay, 300000), delay * 2 ** this.#failures);
+      delay = Math.max(delay, this.#lastError.delay, ceiling * (0.5 + Math.random() / 2));
+    } else this.#failures = 0;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#serial(async () => {
+        if (!this.#closed && !this.#revoked && !this.#timer) await this.#download();
+      }).catch(() => {});
+      this.#timer = undefined;
+    }, delay);
     this.#timer.unref();
   }
-  async #request(flags) {
+  async #request(flags, acceptedTag) {
     const headers = { Authorization: `Bearer ${this.#options.key}`, "X-Partly-Environment": this.#options.environment, "X-Partly-Application": this.#options.applicationId };
     if (flags) headers["Content-Type"] = "application/json";
-    else if (this.#etag) headers["If-None-Match"] = this.#etag;
+    else if (acceptedTag) headers["If-None-Match"] = acceptedTag;
     const transport = this.#options.url.protocol === "https:" ? https : http;
     const request = transport.request(flags ? new URL("/api/usage", this.#options.url) : this.#options.url, {
       method: flags ? "POST" : "GET", headers, agent: this.#agent, signal: this.#abort.signal, rejectUnauthorized: true,
     });
     // Keep an error listener after response headers arrive; stream errors are handled below.
     request.on("error", () => {});
-    const timer = setTimeout(() => request.destroy(new RefreshError("Request timed out")), this.#options.timeout * 1000);
+    const timer = setTimeout(() => request.destroy(new TransientError("Request timed out")), this.#options.timeout * 1000);
     try {
       request.end(flags ? JSON.stringify({ flags }) : undefined);
       const [response] = await once(request, "response");
@@ -152,7 +216,7 @@ class Client {
       const tag = response.headers.etag;
       if (flags || status !== 200) {
         response.destroy();
-        return { status, tag, revoked: response.headers["x-partly-error"] === "key_revoked" };
+        return { status, tag, retryAfter: response.headers["retry-after"], revoked: response.headers["x-partly-error"] === "key_revoked" };
       }
       const chunks = [];
       let length = 0;
@@ -170,6 +234,7 @@ class Client {
   #revoke() {
     this.#revoked = true;
     this.#snapshot = undefined;
+    this.#lastConfirmedAt = null;
     this.#etag = undefined;
     this.#usagePending.clear();
     clearTimeout(this.#timer);
@@ -194,7 +259,10 @@ class Client {
     try {
       if (this.#closed || this.#revoked) return;
       const { status, revoked } = await this.#request(batch);
-      if (status === 401 && revoked) this.#revoke();
+      if (status === 401 && revoked) {
+        this.#revoke();
+        await this.#cacheOp("revoke");
+      }
       else if (status !== 204) throw new RefreshError("Usage request was not accepted");
     } catch {
       if (!this.#closed && !this.#revoked) {
@@ -205,46 +273,64 @@ class Client {
       this.#usageTask = undefined;
     }
   }
+  async #parse(body) {
+    let snapshot;
+    try { snapshot = await native.parsePolicy(body); }
+    catch { throw new InvalidPolicyError("Policy validation failed"); }
+    this.#checkOpen();
+    const scope = JSON.parse(snapshot.scope);
+    if (scope[1] !== this.#options.environment || scope[2] !== this.#options.applicationId) throw new InvalidPolicyError("Policy does not match configured scope");
+    if (this.#snapshot && this.#snapshot.scope !== snapshot.scope) throw new InvalidPolicyError("Policy scope changed");
+    return snapshot;
+  }
   async #download() {
     try {
-      const { status, tag, body, revoked } = await this.#request();
-      this.#checkOpen();
+      const acceptedTag = this.#lastCacheError ? undefined : this.#etag;
+      const { status, tag, body, revoked, retryAfter } = await this.#request(undefined, acceptedTag);
       if (status === 401 && revoked) {
         this.#revoke();
+        await this.#cacheOp("revoke");
         throw this.#lastError;
       }
+      this.#checkOpen();
       if (status === 401 || status === 403) throw new AuthenticationError("API Key rejected");
       if (status === 304) {
-        if (!this.#snapshot || (tag !== undefined && tag !== this.#etag)) {
+        if (!acceptedTag || (tag !== undefined && tag !== acceptedTag)) {
           throw new InvalidPolicyError("Unchanged response has no matching policy");
         }
+        await this.#cacheOp("confirm", this.#etag);
+        this.#checkOpen();
         this.#lastError = null;
+        this.#lastConfirmedAt = Math.floor(Date.now() / 1000);
         return false;
       }
+      if (status === 429 || (status >= 500 && status < 600)) throw new TransientError(`Policy request returned HTTP ${status}`, retryAfter);
       if (status !== 200) throw new RefreshError(`Policy request returned HTTP ${status}`);
       if (typeof tag !== "string" || !/^"[\x21\x23-\x7e]+"$/u.test(tag)) {
         throw new InvalidPolicyError("Missing or invalid ETag");
       }
-      let snapshot;
-      try { snapshot = await native.parsePolicy(body); }
-      catch { throw new InvalidPolicyError("Policy validation failed"); }
+      const snapshot = await this.#parse(body);
       this.#checkOpen();
-      const scope = JSON.parse(snapshot.scope);
-      if (scope[1] !== this.#options.environment || scope[2] !== this.#options.applicationId) throw new InvalidPolicyError("Policy does not match configured scope");
-      if (this.#snapshot && this.#snapshot.scope !== snapshot.scope) throw new InvalidPolicyError("Policy scope changed");
+      await this.#cacheOp("save", tag, body);
+      this.#checkOpen();
       this.#snapshot = snapshot;
       this.#etag = tag;
       for (const flag of this.#usagePending) {
         if (!snapshot.containsFlag(flag)) this.#usagePending.delete(flag);
       }
       this.#lastError = null;
+      this.#lastConfirmedAt = Math.floor(Date.now() / 1000);
       return true;
     } catch (error) {
       const failure = this.#revoked ? new KeyRevokedError("API Key revoked; build a new client with a valid key")
         : this.#closed ? new ClientClosedError("Client is closed")
-        : error instanceof PartlyError ? error : new RefreshError("Network, timeout, or TLS failure");
+        : error instanceof PartlyError ? error
+        : ["ECONNREFUSED", "ECONNRESET", "EPIPE", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT"].includes(error.code)
+          ? new TransientError("Network or timeout failure") : new RefreshError("Network, timeout, or TLS failure");
       this.#lastError = failure;
       throw failure;
+    } finally {
+      this.#schedule();
     }
   }
   evaluate(flag, context = {}) { return this.resolve(flag, "boolean", context).value ? Decision.ENABLED : Decision.DISABLED; }
@@ -295,6 +381,8 @@ class Client {
     await this.#queue;
     await this.#usageTask;
     this.#agent?.destroy();
+    if (this.#revoked) await this.#cacheOp("revoke");
+    await this.#cacheOp("close");
   }
 }
 

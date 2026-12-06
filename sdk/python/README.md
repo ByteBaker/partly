@@ -15,7 +15,7 @@ task install:python
 
 Setup is only needed once. The SDK is installed in `.venv`; Task uses it without shell activation. Activate it when running Python commands directly.
 
-Supports regular CPython 3.14 only. Source builds also require Rust and a C compiler; a matching prebuilt wheel needs no Rust compiler. Free-threaded Python is not supported. Wheels will be published on [GitHub Releases](https://github.com/ByteBaker/partly/releases); none are available yet. See [release targets and status](https://github.com/ByteBaker/partly/blob/main/docs/releasing.md#distribution-targets).
+The published v0.0.1 wheels support regular CPython 3.14 on macOS ARM64 and Linux x86_64. A matching wheel needs no Rust compiler. Source builds require Rust and a C compiler. The next release workflow also tests CPython 3.12 and 3.13 and Linux ARM64. These additions await native release qualification. [Download the v0.0.1 wheels](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) · [Distribution targets](https://github.com/ByteBaker/partly/blob/main/docs/releasing.md#distribution-targets).
 
 ## Use OpenFeature
 
@@ -30,16 +30,24 @@ The native API remains available without OpenFeature:
 | Method | Behavior |
 | --- | --- |
 | `build()` | Validates configuration without network calls |
-| `await init()` | Downloads and validates the first policy, then starts one background poller; failures raise and can be retried |
+| `await init()` | Loads and validates the first policy, then starts one background poller; failures raise and can be retried |
 | `evaluate(key, context=...)` | Evaluates the accepted policy locally |
 | `await refresh()` | Returns `True` for an accepted full policy, `False` for an unchanged response; ordinary errors preserve the policy and ETag; confirmed revocation clears them |
 | `await aclose()` | Stops polling and closes connections; safe to repeat, including after failed initialization |
 
 Defaults: poll 30 seconds after each refresh; timeout 5 seconds for the entire download; maximum policy size 1 MiB. Change timing with builder `.poll_interval(seconds)` and `.timeout(seconds)`, using finite positive values. Validation runs outside the application event loop. After initialization, policy updates use background polling or `refresh()`.
 
-Background refresh failures produce a warning through Python's `partly` logger on each failed poll and are exposed in `client.last_refresh_error`; a successful refresh clears it. Configure log handlers and levels in your application; the SDK does not configure global logging. Running clients retain their policy during outages, but a new process needs a successful initial download. A closed client can still evaluate its last policy, but cannot reconnect or accept updates.
+Background refresh failures produce a warning through Python's `partly` logger on each failed poll and are exposed in `client.last_refresh_error`; a successful refresh clears it. Configure log handlers and levels in your application; the SDK does not configure global logging. Running clients retain their policy during outages. With the default memory-only settings, a new process needs a successful initial download. A closed client can still evaluate its last policy, but cannot reconnect or accept updates.
 
 Policy downloads request uncompressed JSON. Compressed responses are rejected before reading their bodies, so decompression cannot bypass the 1 MiB limit. Keep compression disabled for `/api/policy` if you place a proxy in front of Partly. Rule and regex limits are shared with the [Rust evaluator](https://github.com/ByteBaker/partly/blob/main/docs/evaluation.md#custom-rules).
+
+## Start during an outage
+
+Add `.cache_dir("/var/lib/my-app/partly")` to the builder to keep the last accepted policy on disk. Use a private directory owned by the application account (mode `0700`). The SDK creates the directory on first use. Each origin, environment, application ID and API Key has its own cache. One client at a time can write each cache. Other clients can keep using live policies while the writer holds the lock.
+
+Startup contacts the control plane first. On a connection failure, timeout, HTTP 429 or HTTP 5xx, the SDK can start from a validated cached policy. Without a usable copy, startup fails. Rejected credentials, certificate verification failures and invalid responses fail startup. A confirmed revocation clears the in-memory policy and writes a marker that blocks future starts with the old key. If the disk write fails, another offline process can still load the old policy. Use a fresh cache directory, or restore write access and confirm revocation online before restarting offline.
+
+The cache has no expiry. Read `last_confirmed_at` (Unix seconds) for the last server confirmation, `last_refresh_error` for the latest refresh failure, and `last_cache_error` for disk errors. After a disk error, refresh requests the full policy until it can save a fresh copy. During an outage, a cached policy can predate a change or revocation. Polling continues with a randomized, increasing delay after transient failures. A valid `Retry-After` sets a minimum delay of up to 24 hours. A successful refresh restores the configured interval.
 
 ## Flag usage reporting
 

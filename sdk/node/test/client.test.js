@@ -131,3 +131,89 @@ test("application scope is required and validated", () => {
     assert.throws(() => Client.builder().url("http://localhost").secretKey("key").environment(value).applicationId("app_test").build(), TypeError);
   }
 });
+
+test("persistent cache only recovers transient outages and respects Retry-After", async t => {
+  const { mkdtemp, rm } = require("node:fs/promises");
+  const { tmpdir } = require("node:os");
+  const { join } = require("node:path");
+  const { AuthenticationError, RefreshError, KeyRevokedError } = require("..");
+  const dir = await mkdtemp(join(tmpdir(), "partly-cache-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const requests = [];
+  let status = 200;
+  let revoked = false;
+  const server = http.createServer((request, response) => {
+    requests.push(request.headers["if-none-match"]);
+    const code = status === 200 && request.headers["if-none-match"] ? 304 : status;
+    response.writeHead(code, { ETag: '"one"', "Retry-After": "120", "X-Partly-Error": revoked ? "key_revoked" : "" });
+    response.end(JSON.stringify({ schema_version: 1, application_id: "app_test", project: "default",
+      environment: "development", revision: 1, flags: { enabled: { mode: "enabled" } } }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const builder = Client.builder().url(`http://127.0.0.1:${server.address().port}`).environment("development")
+    .applicationId("app_test").secretKey("key").cacheDir(dir).pollInterval(0.01);
+  const { PolicyCache } = require(`../native/${process.platform}-${process.arch}/partly.node`);
+  const cache = new PolicyCache(dir, `http://127.0.0.1:${server.address().port}`, "development", "app_test", "key");
+  assert.deepEqual(JSON.parse(await cache.run("save", '"future"', Buffer.from('{"schema_version":999}'))), {});
+  await cache.run("close", "", Buffer.alloc(0));
+  const incompatible = builder.build();
+  try {
+    status = 503;
+    await assert.rejects(incompatible.init(), error => error instanceof RefreshError && error === incompatible.lastRefreshError);
+    assert.equal(incompatible.lastCacheError, "invalid cache");
+    assert.throws(() => incompatible.hasFlag("enabled"), PolicyNotReadyError);
+  } finally { await incompatible.close(); }
+  const writer = builder.build();
+  const contender = builder.build();
+  try {
+    status = 403;
+    await assert.rejects(writer.init(), AuthenticationError);
+    status = 200;
+    await contender.init();
+    assert.ok(contender.lastCacheError);
+    assert.equal(contender.evaluate("enabled"), Decision.ENABLED);
+    await writer.close();
+    await contender.refresh();
+    assert.equal(contender.lastCacheError, null);
+    assert.equal(await contender.refresh(), false);
+    assert.equal(requests.at(-1), '"one"');
+  } finally {
+    await Promise.all([writer.close(), contender.close()]);
+  }
+  const cold = builder.build();
+  try {
+    status = 403;
+    await assert.rejects(cold.init(), AuthenticationError);
+    assert.throws(() => cold.hasFlag("enabled"), PolicyNotReadyError);
+    status = 503;
+    requests.length = 0;
+    await cold.init();
+    assert.ok(cold.lastRefreshError instanceof RefreshError && cold.lastConfirmedAt);
+    assert.equal(cold.evaluate("enabled"), Decision.ENABLED);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.deepEqual(requests, [undefined]);
+    status = 304;
+    assert.equal(await cold.refresh(), false);
+    assert.equal(requests.at(-1), '"one"');
+    assert.equal(cold.lastRefreshError, null);
+    await once(server, "request", { signal: AbortSignal.timeout(1000) });
+    status = 429;
+    await assert.rejects(cold.refresh(), RefreshError);
+    const count = requests.length;
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(requests.length, count);
+    status = 401;
+    revoked = true;
+    await assert.rejects(cold.refresh(), KeyRevokedError);
+  } finally { await cold.close(); }
+  const restarted = builder.build();
+  try {
+    status = 403;
+    requests.length = 0;
+    await assert.rejects(restarted.init(), KeyRevokedError);
+    assert.equal(restarted.lastConfirmedAt, null);
+    assert.deepEqual(requests, []);
+  } finally { await restarted.close(); }
+});

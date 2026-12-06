@@ -102,11 +102,12 @@ func (c *Client) reportUsage(ctx context.Context, batch []string) bool {
 	if response != nil {
 		defer response.Body.Close()
 	}
+	if err == nil && response.StatusCode == 401 && response.Header.Get("X-Partly-Error") == "key_revoked" {
+		c.revoke()
+		return false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err == nil && response.StatusCode == 401 && response.Header.Get("X-Partly-Error") == "key_revoked" {
-		c.revokeLocked()
-	}
 	if c.revoked {
 		return false
 	}
@@ -128,9 +129,17 @@ func (c *Client) reportUsage(ctx context.Context, batch []string) bool {
 	return success
 }
 
+func (c *Client) revoke() {
+	c.mu.Lock()
+	c.revokeLocked()
+	c.mu.Unlock()
+	_, _ = c.cacheOp("revoke", "", nil)
+}
+
 func (c *Client) revokeLocked() {
 	c.revoked, c.policy, c.etag = true, nil, ""
 	c.lastError = ErrKeyRevoked
+	c.confirmedAt = time.Time{}
 	c.usage.queue, c.usage.set = nil, nil
 	if c.usage.cancel != nil {
 		c.usage.cancel()

@@ -30,6 +30,7 @@ impl Client {
         if inner.accepted.read().unwrap().is_some() {
             return Ok(());
         }
+        inner.cache_op("check", String::new(), Vec::new()).await?;
         if inner.http.lock().unwrap().is_none() {
             let ca = inner.config.ca.clone();
             let timeout = inner.config.timeout;
@@ -61,7 +62,14 @@ impl Client {
             inner.check_open()?;
             *inner.http.lock().unwrap() = Some(http);
         }
-        inner.download().await?;
+        let initial = inner.download().await;
+        inner.reschedule(initial.as_ref().err());
+        if let Err(error) = initial {
+            if !crate::polling::transient(&error) || !inner.restore_cache().await? {
+                return Err(error);
+            }
+            *inner.last_error.write().unwrap() = Some(Arc::new(error));
+        }
         inner.check_open()?;
         {
             let mut usage = inner.usage.lock().unwrap();
@@ -69,16 +77,29 @@ impl Client {
             usage.last = std::time::Instant::now();
         }
         let weak = Arc::downgrade(inner);
-        let interval = inner.config.interval;
+        let mut schedule = inner.schedule.subscribe();
         let task = tokio::spawn(async move {
             loop {
-                tokio::time::sleep(interval).await;
+                let delay = schedule.borrow_and_update().1;
+                tokio::select! {
+                    changed = schedule.changed() => {
+                        if changed.is_err() { break; }
+                        continue;
+                    }
+                    _ = tokio::time::sleep(delay) => (),
+                }
                 let Some(inner) = weak.upgrade() else { break };
                 let _guard = inner.serial.lock().await;
                 if inner.check_open().is_err() {
                     break;
                 }
-                if let Err(error) = inner.download().await {
+                // A manual refresh may have reset the timer while we waited for the lock.
+                if schedule.has_changed().unwrap_or(true) {
+                    continue;
+                }
+                let result = inner.download().await;
+                inner.reschedule(result.as_ref().err());
+                if let Err(error) = result {
                     let revoked = matches!(error, Error::KeyRevoked);
                     {
                         let _accepted = inner.accepted.read().unwrap();
@@ -102,7 +123,9 @@ impl Client {
         if self.inner.accepted.read().unwrap().is_none() {
             return Err(Error::PolicyNotReady);
         }
-        self.inner.download().await
+        let result = self.inner.download().await;
+        self.inner.reschedule(result.as_ref().err());
+        result
     }
 
     pub fn evaluate(&self, key: &str, context: &Context) -> Result<Decision, Error> {
@@ -142,6 +165,16 @@ impl Client {
         self.inner.last_error.read().unwrap().clone()
     }
 
+    /// Most recent local persistence failure, without file paths or policy data.
+    pub fn last_cache_error(&self) -> Option<&'static str> {
+        *self.inner.last_cache_error.lock().unwrap()
+    }
+
+    /// Wall-clock time of the last authenticated confirmation of the accepted policy.
+    pub fn last_confirmed_at(&self) -> Option<std::time::SystemTime> {
+        *self.inner.last_confirmed_at.lock().unwrap()
+    }
+
     /// Query the accepted policy without evaluating context. Unavailable policies return an error.
     pub fn has_flag(&self, key: &str) -> Result<bool, Error> {
         let accepted = self.inner.accepted.read().unwrap();
@@ -171,6 +204,15 @@ impl Client {
             let _ = task.await;
         }
         self.inner.http.lock().unwrap().take();
+        // Join durable invalidation even when shutdown cancelled its originating task.
+        if self.inner.revoked.load(Ordering::Acquire) {
+            self.inner
+                .cache_op("revoke", String::new(), Vec::new())
+                .await?;
+        }
+        self.inner
+            .cache_op("close", String::new(), Vec::new())
+            .await?;
         Ok(())
     }
 }

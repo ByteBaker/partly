@@ -169,3 +169,6 @@ pub unsafe extern "C" fn partly_string_free(value: *mut c_char) {
 
 #[cfg(test)]
 mod tests;
+
+mod cache;
+pub use cache::PolicyCache;

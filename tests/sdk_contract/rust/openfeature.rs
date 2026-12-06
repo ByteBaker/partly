@@ -18,15 +18,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let command: Value = serde_json::from_str(&line?)?;
         let result = match command["op"].as_str().unwrap() {
             "build" => {
-                native = Some(Arc::new(
-                    Client::builder()
-                        .url(command["url"].as_str().unwrap())
-                        .environment(command["environment"].as_str().unwrap())
-                        .application_id(command["application_id"].as_str().unwrap())
-                        .secret_key(command["key"].as_str().unwrap())
-                        .poll_interval(Duration::from_secs(3600))
-                        .build()?,
-                ));
+                let mut builder = Client::builder()
+                    .url(command["url"].as_str().unwrap())
+                    .environment(command["environment"].as_str().unwrap())
+                    .application_id(command["application_id"].as_str().unwrap())
+                    .secret_key(command["key"].as_str().unwrap())
+                    .poll_interval(Duration::from_secs(3600));
+                if let Some(path) = command["cache_dir"].as_str() {
+                    builder = builder.cache_dir(path);
+                }
+                native = Some(Arc::new(builder.build()?));
                 json!({"ok": true})
             }
             "init" => {

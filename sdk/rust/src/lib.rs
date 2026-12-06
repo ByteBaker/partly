@@ -16,7 +16,11 @@ mod models;
 #[cfg(feature = "openfeature")]
 pub mod openfeature;
 #[cfg(feature = "client")]
+mod persistence;
+#[cfg(feature = "client")]
 mod policy;
+#[cfg(feature = "client")]
+mod polling;
 #[cfg(feature = "client")]
 mod usage;
 #[cfg(feature = "client")]
@@ -27,3 +31,6 @@ pub use error::{Error, UrlParseError};
 pub use evaluator::{Context, Decision, EvaluationError, Resolution};
 #[cfg(feature = "client")]
 pub use models::{Client, ClientBuilder};
+
+#[cfg(feature = "cache")]
+pub mod cache;

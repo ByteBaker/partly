@@ -14,10 +14,13 @@ try {
     let result = { ok: true };
     try {
       switch (command.op) {
-        case 'build':
-          native = Client.builder().url(command.url).environment(command.environment)
-            .applicationId(command.application_id).secretKey(command.key).pollInterval(3600).build();
+        case 'build': {
+          const builder = Client.builder().url(command.url).environment(command.environment)
+            .applicationId(command.application_id).secretKey(command.key).pollInterval(3600);
+          if (command.cache_dir) builder.cacheDir(command.cache_dir);
+          native = builder.build();
           break;
+        }
         case 'init':
           await native.init();
           await OpenFeature.setProviderAndWait('contract', new PartlyProvider(native));

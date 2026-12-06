@@ -4,7 +4,7 @@
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 
-const { Client, ContextTypeError, Decision } = createRequire(import.meta.url)("../../../sdk/node");
+const { Client, ContextTypeError, Decision, RefreshError } = createRequire(import.meta.url)("../../../sdk/node");
 const errors = {
   ResultTypeError: "result_type", NamedTypeError: "named_type",
   FlagNotFoundError: "flag_not_found",
@@ -28,6 +28,7 @@ try {
           const builder = Client.builder().url(command.url).environment(command.environment).applicationId(command.application_id).secretKey(command.key)
             .pollInterval(command.interval).timeout(command.timeout);
           if (command.ca_bundle) builder.caBundle(command.ca_bundle);
+          if (command.cache_dir) builder.cacheDir(command.cache_dir);
           client = builder.build();
           break;
         }
@@ -60,8 +61,9 @@ try {
           throw new Error(`Unknown contract operation: ${command.op}`);
       }
     } catch (error) {
-      if (!Object.hasOwn(errors, error.name)) throw error;
-      result = { error: errors[error.name] };
+      const name = error instanceof RefreshError ? "RefreshError" : error.name;
+      if (!Object.hasOwn(errors, name)) throw error;
+      result = { error: errors[name] };
       if (error instanceof ContextTypeError) {
         const { flag_key, k, op, expected_type, actual_type } = error;
         Object.assign(result, { flag_key, k, op, expected_type, actual_type });

@@ -10,7 +10,14 @@ import runpy
 import sys
 from contextlib import redirect_stdout
 
-from partly import Client, ContextTypeError, Decision, InvalidContextError, PartlyError
+from partly import (
+    Client,
+    ContextTypeError,
+    Decision,
+    InvalidContextError,
+    PartlyError,
+    RefreshError,
+)
 
 ERRORS = {
     "ResultTypeError": "result_type",
@@ -41,6 +48,8 @@ async def main():
                                .poll_interval(command["interval"]).timeout(command["timeout"]))
                     if command.get("ca_bundle"):
                         builder.ca_bundle(command["ca_bundle"])
+                    if command.get("cache_dir"):
+                        builder.cache_dir(command["cache_dir"])
                     client = builder.build()
                 elif op == "init":
                     await client.init()
@@ -104,7 +113,7 @@ async def main():
                 else:
                     raise ValueError(f"Unknown contract operation: {op}")
             except PartlyError as error:
-                result = {"error": ERRORS[type(error).__name__]}
+                result = {"error": "refresh" if isinstance(error, RefreshError) else ERRORS[type(error).__name__]}
                 if isinstance(error, ContextTypeError):
                     assert isinstance(error, InvalidContextError)
                     assert "private-context-value" not in str(error) and "sam@company.com" not in str(error)

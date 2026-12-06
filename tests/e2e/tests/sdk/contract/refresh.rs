@@ -73,7 +73,13 @@ pub(super) async fn bad_refresh(language: &str) -> Result {
     let policy = json!({"schema_version":1,"application_id":"app_test","project":"default","environment":"development","revision":1,"flags":{"flag":{"mode":"enabled"}}});
     let server = HttpStub::new(Reply::policy(304, vec![], Some("\"one\""))).await?;
     let mut driver = Driver::new(language, false).await?;
-    assert_eq!(driver.call("build",json!({"url":server.url,"key":"test-secret","environment":"development","application_id":"app_test","interval":3600,"timeout":1})).await?,json!({"ok":true}));
+    let cache = tempfile::tempdir()?;
+    let config = json!({"url":server.url,"key":"test-secret","environment":"development",
+        "application_id":"app_test","interval":3600,"timeout":1,"cache_dir":cache.path().join("policy")});
+    assert_eq!(
+        driver.call("build", config.clone()).await?,
+        json!({"ok":true})
+    );
     driver
         .simple("init", json!({"error":"invalid_policy"}))
         .await?;
@@ -242,5 +248,32 @@ pub(super) async fn bad_refresh(language: &str) -> Result {
             .all(|(path, _)| path == "/api/policy")
     );
     driver.simple("close", json!({"ok":true})).await?;
+    assert_eq!(driver.call("build", config).await?, json!({"ok":true}));
+    for (reply, error) in [
+        (Reply::policy(403, vec![], None), "authentication"),
+        (Reply::policy(302, vec![], None), "refresh"),
+        (
+            Reply::policy(200, wrong.to_string(), Some("\"other\"")),
+            "invalid_policy",
+        ),
+    ] {
+        server.respond(reply);
+        driver.simple("init", json!({"error":error})).await?;
+        assert_eq!(
+            driver.evaluate("flag", json!({})).await?,
+            json!({"error":"policy_not_ready"})
+        );
+    }
+    server.respond(Reply::policy(503, vec![], None));
+    driver.simple("init", json!({"ok":true})).await?;
+    assert_eq!(
+        driver
+            .call(
+                "resolve",
+                json!({"flag":"flag","kind":"object","context":{}})
+            )
+            .await?["value"],
+        json!({"label":"kept"})
+    );
     driver.finish().await
 }

@@ -11,6 +11,7 @@ use std::{
 mod lifecycle;
 mod native;
 mod openfeature;
+mod persistence;
 mod refresh;
 mod typed;
 
@@ -27,6 +28,7 @@ macro_rules! language_tests {
             #[tokio::test] async fn application_scope_and_background_revocation() -> Result { scope(stringify!($language)).await }
             #[tokio::test] async fn bad_refresh_preserves_snapshot_and_etag() -> Result { bad_refresh(stringify!($language)).await }
             #[tokio::test] async fn openfeature_contract() -> Result { openfeature(stringify!($language)).await }
+            #[tokio::test] async fn persistent_cache_restart() -> Result { persistence::restart(stringify!($language)).await }
         }
     )+};
 }

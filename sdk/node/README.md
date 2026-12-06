@@ -4,9 +4,11 @@ Async HTTP downloads with local Rust evaluation through Node-API. Supports serve
 
 ## Install a release archive
 
-Download the `.tgz` for your platform from [GitHub Releases](https://github.com/ByteBaker/partly/releases) once assets are published. Install it with `npm install ./partly-node-<version>-<platform>.tgz @openfeature/server-sdk@^1.23.0`, then import from `partly-sdk`. It includes the native library; consumers do not need Rust or this checkout. Supported targets are macOS ARM64 and Linux x86_64. The tarballs are platform-specific; npm publishing remains separate.
+Download the `.tgz` for your platform from [GitHub Releases](https://github.com/ByteBaker/partly/releases). Install it with `npm install ./partly-node-<version>-<platform>.tgz @openfeature/server-sdk@^1.23.0`, then import from `partly-sdk`. It includes the native library; consumers do not need Rust or this checkout. Supported targets are macOS ARM64 and Linux x86_64. The tarballs are platform-specific; npm publishing remains separate.
 
 The Linux archive requires glibc 2.34 or newer. It does not run on Alpine.
+
+The next release workflow also tests one npm tarball that contains native addons for all candidate platforms. See the [Node installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
 
 ## Build from source
 
@@ -28,7 +30,7 @@ Build with `Client.builder().url(url).environment(env).applicationId(appID).secr
 
 | Method | Behavior |
 | --- | --- |
-| `await init()` | Downloads the first policy, then starts one background poller |
+| `await init()` | Loads the first policy, then starts one background poller |
 | `evaluate(flag, context)` | Returns `Decision.ENABLED` or `Decision.DISABLED` locally |
 | `await refresh()` | Returns `true` for an accepted update, `false` for an unchanged response |
 | `await close()` | Cancels downloads and stops polling; safe to repeat |
@@ -42,6 +44,14 @@ HTTPS verifies certificates and hostnames using Node's bundled public roots. `ca
 Context must be a flat object of strings, finite numbers, and booleans. Integer context values must be safe JavaScript integers (±9,007,199,254,740,991). BigInt, null, nested objects, and arrays are rejected. Policy numbers retain their original precision in Rust. See [shared rules](https://github.com/ByteBaker/partly/blob/main/docs/evaluation.md).
 
 Ordinary failed refreshes keep the policy and ETag. Local evaluation still works after close, but network calls then fail. Initialization can be retried after a failure.
+
+## Start during an outage
+
+Add `.cacheDir("/var/lib/my-app/partly")` to the builder to keep the last accepted policy on disk. Use a private directory owned by the application account (mode `0700`). The SDK creates the directory on first use. Each origin, environment, application ID and API Key has its own cache. One client at a time can write each cache. Other clients can keep using live policies while the writer holds the lock.
+
+Startup contacts the control plane first. On a connection failure, timeout, HTTP 429 or HTTP 5xx, the SDK can start from a validated cached policy. Without a usable copy, startup fails. Rejected credentials, certificate verification failures and invalid responses fail startup. A confirmed revocation clears the in-memory policy and writes a marker that blocks future starts with the old key. If the disk write fails, another offline process can still load the old policy. Use a fresh cache directory, or restore write access and confirm revocation online before restarting offline.
+
+The cache has no expiry. Read `lastConfirmedAt` (Unix seconds) for the last server confirmation, `lastRefreshError` for the latest refresh failure, and `lastCacheError` for disk errors. After a disk error, refresh requests the full policy until it can save a fresh copy. During an outage, a cached policy can predate a change or revocation. Polling continues with a randomized, increasing delay after transient failures. A valid `Retry-After` sets a minimum delay of up to 24 hours. A successful refresh restores the configured interval.
 
 ## Flag usage reporting
 

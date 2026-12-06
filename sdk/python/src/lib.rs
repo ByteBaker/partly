@@ -205,9 +205,39 @@ impl Snapshot {
     }
 }
 
+#[pyclass(frozen)]
+struct PolicyCache(partly::cache::PolicyCache);
+
+#[pymethods]
+impl PolicyCache {
+    #[new]
+    fn new(
+        directory: &str,
+        origin: &str,
+        environment: &str,
+        application: &str,
+        key: &str,
+    ) -> PyResult<Self> {
+        partly::cache::PolicyCache::new(
+            std::path::Path::new(directory),
+            origin,
+            environment,
+            application,
+            key,
+        )
+        .map(Self)
+        .map_err(PartlyError::new_err)
+    }
+
+    fn run(&self, py: Python<'_>, op: &str, etag: &str, body: &[u8]) -> String {
+        py.detach(|| self.0.run_json(op, etag, body))
+    }
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Snapshot>()?;
+    m.add_class::<PolicyCache>()?;
     m.add("ResultTypeError", m.py().get_type::<ResultTypeError>())?;
     m.add("NamedTypeError", m.py().get_type::<NamedTypeError>())?;
     m.add("MAX_POLICY_BYTES", MAX_POLICY_BYTES)?;

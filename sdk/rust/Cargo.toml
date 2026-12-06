@@ -17,11 +17,13 @@ name = "partly"
 
 [features]
 default = ["client"]
-client = ["dep:reqwest", "dep:url", "dep:tokio"]
+cache = ["dep:url", "dep:libc"]
+client = ["cache", "dep:reqwest", "dep:tokio", "dep:httpdate"]
 openfeature = ["client", "dep:open-feature", "dep:async-trait"]
 openapi = ["dep:utoipa"]
 
 [dependencies]
+httpdate = { version = "1", optional = true }
 serde.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -35,7 +37,11 @@ open-feature = { version = "0.3.0", optional = true }
 async-trait = { version = "0.1", optional = true }
 serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
 
 [[test]]
