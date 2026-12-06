@@ -48,7 +48,8 @@ pub async fn verify_python_package() -> Result {
     PYTHON_PACKAGE.get_or_try_init(||async {
         let mut command=Command::new(python());
         command.args(["-I","-c",r#"import os, sys
-assert sys.version_info[:2] == (3, 14), 'Use Python 3.14 for SDK tests'
+versions = (12, 13, 14) if os.environ.get('PARTLY_SDK_PACKAGES') else (14,)
+assert sys.implementation.name == 'cpython' and sys.version_info.major == 3 and sys.version_info.minor in versions
 import partly, partly.openfeature
 if os.environ.get('PARTLY_SDK_PACKAGES'):
     from importlib.metadata import distribution

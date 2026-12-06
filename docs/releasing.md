@@ -1,31 +1,25 @@
 # Preparing a Partly release
 
-Current candidate: `0.0.1` for every SDK and the server. The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
+GitHub prerelease [v0.0.1](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) contains the original two-platform alpha. Select a new version for another release. The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
 
 See [publishing each package](publishing.md) for registry setup, commands, and the remaining npm/Go distribution work.
 
 ## Distribution targets
 
-The packaging results below describe earlier candidates. Rebuild and rerun the release workflow on the final commit before publishing.
+The published v0.0.1 includes a server binary, Go and Node archives, and a regular CPython 3.14 wheel for macOS ARM64 and Linux x86_64. It also includes the platform-independent Rust crate and Python source archive.
 
-| Artifact | Target | Status |
-| --- | --- | --- |
-| Server | macOS ARM64 | Packaged HTTPS smoke passed locally |
-| Server | Linux x86_64, static musl | No dynamic dependencies; packaged HTTPS smoke passed under emulation |
-| Python SDK | macOS ARM64, CPython 3.14 | Built from source archive; installed-wheel HTTPS smoke passed |
-| Python SDK | Linux x86_64, manylinux2014, CPython 3.14 | Native CI must build and verify the new version-specific wheel |
-| Rust, Go, Node.js SDKs | macOS ARM64 | Standalone packages passed the shared contract checks |
-| Rust, Go, Node.js SDKs | Linux x86_64 | Built and tested outside the checkout under emulation |
+The candidate release workflow builds separate `cp312`, `cp313` and `cp314` wheels from the source archive on macOS ARM64, Linux x86_64 and Linux ARM64. It exercises the installed SDK through its contract and the packaged HTTPS server on each runner. Local development and shared CI still use regular CPython 3.14.
 
-Python support and CI target regular CPython 3.14 only, using version-specific `cp314` wheels. Other Python versions, Windows, Linux ARM64, Intel macOS, Alpine Python, and free-threaded Python are outside this release. The Linux wheel requires glibc; the server is static. Earlier ABI3 candidate wheels are superseded and must not be published.
+| Local verification on December 6, 2026 | Result |
+| --- | --- |
+| macOS ARM64 wheels on CPython 3.12.13, 3.13.14 and 3.14.7 | All three passed HTTPS setup, evaluation, refresh and shutdown. The wheels and source archive passed strict metadata checks. |
+| macOS ARM64 native and OpenFeature consumers | The CPython 3.14 wheel and Rust, Go and Node archives passed 41 contract, usage and example tests. Python 3.12 and 3.13 each passed the six shared Python contract tests. |
+| macOS ARM64 ordinary Node and Go installation | The host builds of the combined npm package and local Go module proxy passed the 12 Go and Node contract tests. Consumers loaded the included native libraries. |
+| Native Linux ARM64, Ubuntu, Rust 1.100 and Node.js 24 | The Rust SDK library tests and 19 Node.js tests passed. The static server archive, manylinux wheels, Go distribution and full release checks still need native qualification. |
 
-The prebuilt Linux Node.js addon requires glibc 2.34+. Go consumers need cgo and a C compiler. Neither prebuilt package requires a Rust toolchain.
+The prebuilt Linux SDK libraries use glibc. The Linux server uses static musl. The published Linux x86_64 Node.js addon requires glibc 2.34+. Go consumers need cgo and a C compiler. The prebuilt Go and Node packages include their Rust libraries. Windows, Intel macOS, musl Python and free-threaded Python are outside the candidate matrix.
 
-The Rust E2E suite covers the API, SDKs, recovery, and dashboard. All 34 dashboard tests passed locally in Chromium, Firefox, and WebKit, including typed results, long names, usage reporting, audits, modal confirmations, and served examples. Safari releases and physical mobile devices remain untested.
-
-Earlier candidates passed Rust, Python, Go race, Node.js, packaging, and HTTPS smoke tests on macOS. Minimum-version checks covered Rust 1.89, Go 1.22.12, and Node.js 22.0.0. Linux checks ran under QEMU with compiler workarounds; Chromium and Go vet could not complete there. Native Linux CI must verify the current source and artifacts.
-
-OpenFeature source checks passed in all four languages for lifecycle, context precedence, hooks, typed results/errors, and isolation. The macOS ARM64 package check also passed 38 SDK contract, usage, and example tests using an installed CPython 3.14 wheel built from its source archive, extracted Rust/Go packages, and an npm-installed tarball. These cover typed getters and named-type metadata, rejected v2 refreshes, usage after wrong-type checks, outages, revocation, and both dashboard examples. Wheel and source metadata passed strict checks. Native Linux release CI must repeat these checks. Packages remain unpublished. See the [compatibility record](openfeature.md#coverage-and-limits); Rust's upstream limits remain explicit.
+Release CI must complete the full matrix on the final commit before the new targets are advertised. The compatibility job covers Rust 1.89, native Go 1.22.12, OpenFeature Go 1.26 and Node.js 22.0.0. The browser suite runs Chromium, Firefox and WebKit. See the [OpenFeature coverage and upstream limits](openfeature.md#coverage-and-limits).
 
 This candidate includes individual accounts, environment permissions, and named result types. The development schema remains v1, with no migration from older POC layouts. Use a fresh database path for an incompatible older database; the server rejects it without modifying it. Upgrade SDKs before assigning typed flags to applications. See [storage and recovery](../crates/partly-server/README.md#setup-and-storage) and [policy compatibility](typed-results.md#policy-compatibility).
 
@@ -119,15 +113,20 @@ PARTLY_SDK_PACKAGES="$PWD/target/sdk-packages" cargo test --locked -p partly-e2e
 
 The output contains one `partly-rust` `.crate` file with the evaluator included, a Go archive with its static library and optional provider module, and a Node npm tarball with its native extension and provider. Rust packaging verifies the extracted crate with all features enabled, then runs its evaluator tests with default features disabled. Both checks use a fresh temporary build directory.
 
-Go and Node archives target the build machine; build both macOS ARM64 and Linux x86_64. Consumers do not need Rust for those prebuilt archives. During development only, `--allow-dirty` tests uncommitted packaging changes. Publishing to registries remains a separate step.
+Go and Node archives target the build machine; build each candidate architecture on its native runner. Consumers do not need Rust for those prebuilt archives. During development only, `--allow-dirty` tests uncommitted packaging changes. Publishing to registries remains a separate step.
 
 ### Benchmarks
 
-After `task build:server` and `task install:python`, run `.venv/bin/python tests/benchmark.py`. The script measures binary size, startup, sampled server memory, and native Python evaluation, including Rust binding overhead.
+On December 6, 2026, a release build on macOS 27.2.1 ARM64 with CPython 3.14.7 measured **7.57 ms** median startup to the first status response over five starts. The executable was **10,376,768 bytes** and server RSS after setup was **34.48 MiB**. Local Python evaluation took **0.596 µs per call**, using the median of five batches of 100,000 calls against one 50% flag and a fixed ID. This includes Python and Rust binding overhead and usage tracking. The run used no application load, OpenFeature or usage dispatch.
 
-The October 24, 2026 run recorded approximately **26.2 MiB server memory** and **0.57 µs per Python evaluation**. It used one 50% flag and a fixed user ID, taking the median of five batches of 100,000 calls. Evaluation includes binding and usage tracking costs, but excludes OpenFeature and report dispatch. Memory excludes the application SDK and browser.
+| Poll interval | Successful observations | Median propagation | p95 / max | Policy HTTP 200 / 304 | Sampled server RSS |
+| --- | --- | --- | --- | --- | --- |
+| 1 second | 16 of 16 | 878.5 ms | 1,011.2 ms | 24 / 8 | 35.09 MiB |
+| 30 seconds | 16 of 16 | 26,261.9 ms | 30,010.2 ms | 24 / 8 | 16.38 MiB |
 
-This is a historical baseline with no application load, not a production sizing recommendation, tail-latency measurement, or cross-product speed comparison. Rerun it for performance changes; do not treat it as a result for every later commit.
+Eight Python clients started together in one process on loopback, with disk caching disabled. After warming up for 1.25 poll intervals, the operator enabled and then disabled one flag. Time starts at the successful write response and ends at the first matching local decision, sampled every 10 ms. Request counts include initialization and warmup. The server's debug request logging was enabled for this run. With 16 observations, nearest-rank p95 is the maximum. Fleet load, WAN propagation, production memory use, p99 and comparisons with other products remain unmeasured.
+
+Reproduce the baseline with `.venv/bin/python tests/benchmark.py` and the polling trial with `.venv/bin/python tests/benchmark.py --polling` after building the server and installing the release wheel. Both commands print JSON. The measured local candidate preceded the last dashboard and cache-diagnostic edits. Its SHA-256 fingerprints were `f71ccda3c1e6f96b5f13c29c3e9d560511510adf12fac1ed4f90db46553b026d` for the server and `5444073548b70a19a9c58da374ce9d2c156b3105ab76be9046d61a191bf518b1` for the installed wheel.
 
 ## CI gates
 
@@ -155,7 +154,7 @@ flowchart LR
   C --> R
 ```
 
-PRs and main pushes stop at **PR checks** in Quality. Keep that status required in branch protection. They do not build product artifacts or run browser tests. **Build and test** and **Release artifacts** share the [Tests workflow](../.github/workflows/tests.yml). Releases build their platform packages once and use those outputs for validation. Chromium, Firefox and WebKit run independently; one browser failure does not cancel the others. Every required test must pass before creating the release bundle.
+PRs and main pushes stop at **PR checks** in Quality. Keep that status required in branch protection. They do not build product artifacts or run browser tests. **Build and test** and **Release artifacts** share the [Tests workflow](../.github/workflows/tests.yml). Releases build their platform packages once and use those outputs for validation. Chromium, Firefox and WebKit run independently; one browser failure does not cancel the others. The workflow tests the combined Go and npm packages on native runners before it can attach the bundle to a draft release.
 
 Compiler, Go module, browser and pinned audit-tool caches reduce repeated work. Scans still run on every request. Test harnesses and isolated example consumers compile as needed; caches are an optimization, never a substitute for a check. Cold release builds are not guaranteed to finish within five minutes; measure the next hosted run before setting a timing target.
 
@@ -174,9 +173,9 @@ The [vulnerability workflow](../.github/workflows/vulnerabilities.yml) uses Rust
 
 Compatibility checks run native Go tests on 1.22.12, then switch to 1.26.0 for the full SDK contracts, including OpenFeature. Automatic Go toolchain upgrades are disabled so each check uses its stated minimum.
 
-Release jobs build the Python wheel from its source archive and test installed packages outside the checkout, including HTTPS, shutdown, OpenFeature contracts, and all four quickstarts. They produce archives and checksums, and optionally attach them to a draft GitHub release. Registry uploads remain separate. Require a green run on the exact release commit.
+Release jobs build version-specific Python wheels from the source archive and test installed packages outside the checkout, including HTTPS, shutdown, OpenFeature contracts, and all four quickstarts. They produce archives and checksums, and optionally attach them to a draft GitHub release. Registry uploads remain separate. Require a green run on the exact release commit.
 
-Remaining automation gaps: checksums are generated but uploaded artifacts are not downloaded and verified; the Linux Node.js addon's documented glibc minimum is not enforced. macOS runs packaged SDK contracts and smoke tests; the full application/browser suite runs on Linux.
+The release assembler verifies every platform checksum before bundling. Promotion verifies the downloaded assets again. The workflow still needs a runtime check on the oldest documented glibc version for the Linux Node.js addon. macOS runs packaged SDK contracts and smoke tests; the full application/browser suite runs on Linux.
 
 `scripts/prepare_sdist.py` removes unrelated workspace entries from the archived lockfile, preserving dependency versions and checksums. The repository lockfile stays unchanged; wheels build with `--locked`. Run release helpers with Python 3.14.
 
@@ -246,12 +245,12 @@ Notices are tracked. After dependency or target changes, regenerate them from th
 ```sh
 cargo install cargo-about --version 0.9.2 --locked --features cli
 cargo fetch --locked
-cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt
-cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt
+cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt
+cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt
 for language in rust node; do
-  cargo about generate --all-features --locked --offline --fail --config licenses/about.toml --manifest-path "sdk/$language/Cargo.toml" --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file "sdk/$language/THIRD_PARTY_NOTICES.txt"
+  cargo about generate --all-features --locked --offline --fail --config licenses/about.toml --manifest-path "sdk/$language/Cargo.toml" --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file "sdk/$language/THIRD_PARTY_NOTICES.txt"
 done
-cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-ffi/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/go/THIRD_PARTY_NOTICES.txt
+cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-ffi/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/go/THIRD_PARTY_NOTICES.txt
 ```
 
 Review changes and diagnostics: cargo-about 0.9.2 can exit successfully after a clarification checksum mismatch. CI rejects that diagnostic and stale notices. Recheck upstream license checksums in `licenses/about.toml` when upgrading affected dependencies. Generated notices do not replace a review of dependency terms.

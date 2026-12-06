@@ -61,10 +61,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Built Partly executable")
     args = parser.parse_args()
-    assert sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 14)
+    assert sys.implementation.name == "cpython" and (3, 12) <= sys.version_info[:2] <= (3, 14)
     assert Path(partly.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), "SDK must be installed in this environment"
     distribution = importlib.metadata.distribution("partly-sdk")
-    assert SpecifierSet(distribution.metadata["Requires-Python"]) == SpecifierSet(">=3.14,<3.15")
+    assert Version(".".join(map(str, sys.version_info[:3]))) in SpecifierSet(distribution.metadata["Requires-Python"])
     sdk_version = Version(distribution.version)
     expression = distribution.metadata["License-Expression"] or ""
     assert expression == "Apache-2.0 AND MIT"

@@ -13,6 +13,8 @@ Open-source, self-hosted feature flags in one Rust executable, with a dashboard 
 
 Download the **0.0.1 public alpha** below. See [GitHub Releases](https://github.com/ByteBaker/partly/releases) for all releases.
 
+Hash-only keys, persistent SDK caches, and the other [hardening changes](docs/roadmap.md#current-hardening-work) are in development and are not included in these downloads yet.
+
 | Package | Download |
 | --- | --- |
 | Server · Linux x86_64 | [Download archive](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-x86_64-unknown-linux-musl.tar.gz) |
@@ -76,7 +78,7 @@ These are **different workloads and deployment sizes**, not a benchmark ranking 
 
 | RAM reference | **Partly** | [Flipt](https://github.com/flipt-io/helm-charts/blob/main/charts/flipt-v2/values.yaml) | [GO Feature Flag](https://github.com/thomaspoignant/go-feature-flag/blob/main/cmd/relayproxy/helm-charts/relay-proxy/values.yaml) | [Unleash](https://docs.getunleash.io/deploy/configuring-unleash#resource-recommendations) | [Flagsmith](https://docs.flagsmith.com/deployment-self-hosting/scaling-and-performance/sizing-and-scaling#small) |
 | --- | --- | --- | --- | --- | --- |
-| Server | ~26.2 MiB measured, idle | Not specified | 128 MiB Helm reservation | 512 MiB–1 GiB recommended | 2 × 2 GB API workers, Small production tier |
+| Server | ~34.5 MiB sampled RSS after setup | Not specified | 128 MiB Helm reservation | 512 MiB–1 GiB recommended | 2 × 2 GB API workers, Small production tier |
 | Additional services | SQLite included | None required | None required | PostgreSQL ≥1 GiB | Database 8 GB + task worker 2 GB in that tier |
 
 Partly's [measurement](docs/releasing.md#benchmarks) used one flag without application load; production sizing needs testing. Flipt leaves resources unset. Flagsmith's task worker is [optional](https://docs.flagsmith.com/deployment-self-hosting/scaling-and-performance/asynchronous-task-processor).
@@ -84,9 +86,9 @@ Partly's [measurement](docs/releasing.md#benchmarks) used one flag without appli
 ## Limits and next steps
 
 - Named records are flat, with required fields. No nested records, arrays, or weighted experiments. [Typed results and SDK enhancements](docs/typed-results.md).
-- Single server; no HA or SSO. API Keys are plaintext in SQLite and backups; keep them private.
+- Single server; no HA or SSO. New API Keys are shown only when issued; older prerelease databases and backups may contain plaintext keys.
 - Policies are limited to 1 MiB, with [rule limits](docs/evaluation.md#custom-rules) and [server request limits](crates/partly-server/README.md#request-and-policy-limits).
-- Policies live in SDK memory. Existing clients tolerate outages; new processes need the server. Revocation takes effect when received.
+- SDKs evaluate in memory. Configure `cache_dir` for recovery across process restarts during server outages. Revocation takes effect when received; disconnected clients can retain an older policy.
 - Release targets: macOS ARM64 and Linux x86_64. [Release checks and remaining work](docs/releasing.md).
 
 ## Development and guides

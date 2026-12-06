@@ -1,6 +1,6 @@
-# Publish Partly 0.0.1
+# Publishing Partly
 
-Your accounts are ready. Follow these steps in order. For every workflow, select **main** and, when asked for a tag, enter **v0.0.1**. Wait for each run to pass before continuing; stop and fix any failure. Nothing publishes automatically on a push or tag.
+The original [v0.0.1 release](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) already contains the binary and SDK archives. When rehearsing registry promotion of that release, skip steps 4 and 5 and select its existing tag. For a later release, use its new version and tag in every step. Select **main** for each workflow, and wait for each required check to pass. Public uploads require owner approval.
 
 1. **Create the GitHub environments.** Open [repository environments](https://github.com/ByteBaker/partly/settings/environments) and create `release`, `testpypi`, `pypi`, `crates-staging`, and `crates-io`. For each, allow deployments from `main` only, require `ByteBaker` as reviewer, allow self-review, and disable administrator bypass. Keep `main` and `v*` tags protected against unreviewed changes, deletion, and force updates; see [repository protections](releasing.md#ci-security-and-approvals).
 
@@ -12,9 +12,9 @@ Your accounts are ready. Follow these steps in order. For every workflow, select
 
 3. **Prepare the first Rust uploads.** Create a separate, short-lived publishing token on [staging.crates.io](https://staging.crates.io) and [crates.io](https://crates.io). Restrict each to `partly-rust` where permitted. In GitHub, add an **environment secret** named `CARGO_PUBLISH_TOKEN`: the staging token goes in `crates-staging`, and the production token goes in `crates-io`. Keep tokens out of chat and source files. Rust needs these only for the first publication to each service.
 
-4. **Build the GitHub release.** Open [Release artifacts](https://github.com/ByteBaker/partly/actions/workflows/release-checks.yml) → **Run workflow**. Enable **create_draft**. It runs all checks and builds both platforms before asking you to approve the `release` environment. Review the commit, approve it, and wait for the run to finish. This creates a draft; it is not public yet.
+4. **Build the GitHub release.** Open [Release artifacts](https://github.com/ByteBaker/partly/actions/workflows/release-checks.yml) → **Run workflow**. Enable **create_draft**. It runs all checks and builds the release matrix before asking you to approve the `release` environment. Review the commit, approve it, and wait for the run to finish. This creates a draft; it is not public yet.
 
-5. **Publish the GitHub release.** Open [Releases](https://github.com/ByteBaker/partly/releases), edit the `v0.0.1` draft, and review its notes and attached files. Include the known alpha limits and keep **Set as a pre-release** enabled. Click **Publish release**. The attached packages are the source for all following uploads; do not replace them or move the tag.
+5. **Publish the GitHub release.** Open [Releases](https://github.com/ByteBaker/partly/releases), edit the draft for the new version, and review its notes and attached files. Include the known alpha limits and keep **Set as a pre-release** enabled. Click **Publish release**. The attached packages are the source for all following uploads; do not replace them or move the tag.
 
 6. **Test Python publishing.** Open [Promote Python package](https://github.com/ByteBaker/partly/actions/workflows/publish-python.yml). Run with **registry = testpypi**, **publish = off**. After it passes, run again with **publish = on** and approve `testpypi`. Wait for the upload and Linux/macOS installation tests to pass.
 
@@ -30,4 +30,21 @@ Your accounts are ready. Follow these steps in order. For every workflow, select
 
 12. **Replace the temporary Rust tokens.** On both Rust registries, open `partly-rust` → **Settings → Trusted Publishing**. Set owner `ByteBaker`, repository `partly`, workflow `publish-rust.yml`, and environment `crates-staging` or `crates-io` for the matching service. Revoke both bootstrap tokens and delete their GitHub environment secrets. For later releases, leave **bootstrap off**; GitHub obtains a short-lived token. After that path succeeds, enable the registry's Trusted Publishing-only setting.
 
-Go and Node.js use the GitHub archives for this release. npm and direct Go module publishing remain deferred. `0.0.1` is a normal version to pip and Cargo; GitHub's prerelease label does not change that. Use a new version for fixes—never reuse an uploaded version.
+## Node and Go installation rehearsal
+
+The v0.0.1 release uses platform-specific archives. The next release workflow keeps those archives and assembles one npm tarball with all three native addons and a local Go module proxy with the native libraries. Both remain candidates until their native consumer jobs pass. The workflow uploads neither package to a registry.
+
+From the directory with the verified assets, install the Node tarball in a fresh npm project with `npm install /absolute/path/to/partly-sdk-VERSION.tgz`. npm loads the matching addon on a supported OS and architecture. npm checks the OS and CPU independently, so it can install this tarball on Intel macOS even though importing the SDK there fails. Consumer projects can install `@openfeature/server-sdk` to use the provider.
+
+For Go, unzip `partly-go-proxy-VERSION.zip` into an empty directory. From a separate Go module, set the following variables for this rehearsal, replacing the directory and version with the values from your release:
+
+```sh
+export GOPROXY="file:///absolute/path/to/unpacked-proxy,https://proxy.golang.org"
+export GONOSUMDB='github.com/ByteBaker/partly/sdk/go*'
+go get github.com/ByteBaker/partly/sdk/go@vVERSION
+go get github.com/ByteBaker/partly/sdk/go/openfeature@vVERSION
+```
+
+Verify the archive against the release checksums before extracting it. Go records module hashes in the consumer's `go.sum`. The second module requires Go 1.26+ and the native module requires cgo and a C compiler. The application needs no local module replacement or Rust compiler. A direct source-repository tag cannot supply these generated native libraries. Public Go distribution still requires deciding how to serve the exact qualified module bytes. npm publication still requires owner approval and a registry promotion workflow.
+
+Use a new version for fixes. An uploaded package version is immutable.

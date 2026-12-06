@@ -78,7 +78,11 @@ fn notices(package: &Path, compiled: bool) -> Result {
 }
 
 pub async fn install_node(directory: &Path, packages: &Path, openfeature: bool) -> Result {
-    let package = archive(packages, "partly-node-", ".tgz")?;
+    let package = if packages.join("release.json").is_file() {
+        archive(packages, "partly-sdk-", ".tgz")?
+    } else {
+        archive(packages, "partly-node-", ".tgz")?
+    };
     let mut command = Command::new("npm");
     command.current_dir(directory).arg("install");
     if !openfeature {
@@ -168,23 +172,46 @@ pub(super) async fn packaged(
             Command::new(entry)
         }
         "go" => {
-            let sdk = unpack(packages, directory, "partly-go-", ".tar.gz")?;
-            notices(&sdk, true)?;
             let app = directory.join("go");
             copy_directory(
                 &drivers.join(if openfeature { "go_openfeature" } else { "go" }),
                 &app,
             )?;
             let manifest = app.join("go.mod");
-            fs::write(
-                &manifest,
-                fs::read_to_string(&manifest)?
-                    .replace(
-                        "../../../sdk/go/openfeature",
-                        &json!(sdk.join("openfeature")).to_string(),
-                    )
-                    .replace("../../../sdk/go", &json!(sdk).to_string()),
-            )?;
+            let contents = fs::read_to_string(&manifest)?;
+            if packages.join("release.json").is_file() {
+                let content = contents
+                    .lines()
+                    .filter(|line| !line.starts_with("replace "))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                fs::write(&manifest, content)?;
+                let module = if openfeature {
+                    "github.com/ByteBaker/partly/sdk/go/openfeature"
+                } else {
+                    "github.com/ByteBaker/partly/sdk/go"
+                };
+                let release: Value =
+                    serde_json::from_slice(&fs::read(packages.join("release.json"))?)?;
+                let version = text(&release["version"]);
+                let mut install = Command::new("go");
+                install
+                    .current_dir(&app)
+                    .args(["get", &format!("{module}@v{version}")]);
+                checked(install, 120).await?;
+            } else {
+                let sdk = unpack(packages, directory, "partly-go-", ".tar.gz")?;
+                notices(&sdk, true)?;
+                fs::write(
+                    &manifest,
+                    contents
+                        .replace(
+                            "../../../sdk/go/openfeature",
+                            &json!(sdk.join("openfeature")).to_string(),
+                        )
+                        .replace("../../../sdk/go", &json!(sdk).to_string()),
+                )?;
+            }
             let entry = app.join("driver");
             checked(go_build_command(&app, &entry), 300).await?;
             Command::new(entry)

@@ -123,12 +123,12 @@ jobs:
           cargo install cargo-about --version 0.9.2 --locked --features cli --root .cache/license-tools
           export PATH="$PWD/.cache/license-tools/bin:$PATH"
           cargo fetch --locked
-          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/server-licenses.log"
-          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/sdk-licenses.log"
+          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-server/Cargo.toml --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl --target aarch64-apple-darwin licenses/third-party.hbs --output-file licenses/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/server-licenses.log"
+          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path sdk/python/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/python/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/sdk-licenses.log"
           for language in rust node; do
-            cargo about generate --all-features --locked --offline --fail --config licenses/about.toml --manifest-path "sdk/$language/Cargo.toml" --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file "sdk/$language/THIRD_PARTY_NOTICES.txt" 2>&1 | tee "$RUNNER_TEMP/$language-licenses.log"
+            cargo about generate --all-features --locked --offline --fail --config licenses/about.toml --manifest-path "sdk/$language/Cargo.toml" --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file "sdk/$language/THIRD_PARTY_NOTICES.txt" 2>&1 | tee "$RUNNER_TEMP/$language-licenses.log"
           done
-          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-ffi/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/go/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/go-licenses.log"
+          cargo about generate --locked --offline --fail --config licenses/about.toml --manifest-path crates/partly-ffi/Cargo.toml --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target aarch64-apple-darwin licenses/third-party.hbs --output-file sdk/go/THIRD_PARTY_NOTICES.txt 2>&1 | tee "$RUNNER_TEMP/go-licenses.log"
           if grep -q 'failed to validate all files specified in clarification' "$RUNNER_TEMP/"*-licenses.log; then
             exit 1
           fi
@@ -136,7 +136,7 @@ jobs:
 
   artifacts:
     needs: [candidate, quality, notices]
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -145,10 +145,17 @@ jobs:
             binary-target: x86_64-unknown-linux-musl
             wheel-target: x86_64-unknown-linux-gnu
             manylinux: "2014"
+            inputs: Linux
+          - runner: ubuntu-24.04-arm
+            binary-target: aarch64-unknown-linux-musl
+            wheel-target: aarch64-unknown-linux-gnu
+            manylinux: "2014"
+            inputs: Linux-ARM64
           - runner: macos-15
             binary-target: aarch64-apple-darwin
             wheel-target: aarch64-apple-darwin
             manylinux: ""
+            inputs: macOS
     runs-on: ${{ matrix.runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -176,11 +183,15 @@ jobs:
       - name: Build the standalone server
         env:
           BINARY_TARGET: ${{ matrix.binary-target }}
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: cargo build --release --locked -p partly-server --target "$BINARY_TARGET"
       - name: Check that the Linux server has no dynamic dependencies
+        env:
+          BINARY_TARGET: ${{ matrix.binary-target }}
         if: runner.os == 'Linux'
         run: |
-          readelf -d target/x86_64-unknown-linux-musl/release/partly > "$RUNNER_TEMP/partly-elf.txt"
+          readelf -d "target/$BINARY_TARGET/release/partly" > "$RUNNER_TEMP/partly-elf.txt"
           if grep -q NEEDED "$RUNNER_TEMP/partly-elf.txt"; then
             cat "$RUNNER_TEMP/partly-elf.txt"
             exit 1
@@ -193,7 +204,14 @@ jobs:
           # The Rust cache can restore generated source from an earlier run.
           rm -rf target/release-source
           python scripts/prepare_sdist.py dist/*.tar.gz target/release-source
-      - name: Build the CPython 3.14 wheel from its source distribution
+      - name: Install release Python interpreters
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: |
+            3.12
+            3.13
+            3.14
+      - name: Build the version-specific CPython wheels from the source distribution
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           maturin-version: v1.16.0
@@ -201,7 +219,7 @@ jobs:
           target: ${{ matrix.wheel-target }}
           manylinux: ${{ matrix.manylinux }}
           working-directory: target/release-source
-          args: --release --locked --compatibility pypi --out ../../dist -i python3.14
+          args: --release --locked --compatibility pypi --out ../../dist -i python3.12 python3.13 python3.14
       - name: Check package metadata
         run: |
           python -m pip install 'twine>=7,<8'
@@ -217,11 +235,11 @@ jobs:
             cp /usr/share/doc/musl-dev/copyright target/test-notices/MUSL_NOTICES.txt
           fi
           cp "target/$BINARY_TARGET/release/partly" target/release/partly
-          cp dist/*.whl target/wheels/
+          cp dist/*-cp314-cp314-*.whl target/wheels/
           tar -czf target/test-inputs.tar.gz target/release/partly target/wheels target/test-notices sdk/go/native sdk/node/native dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-inputs-${{ runner.os }}
+          name: test-inputs-${{ matrix.inputs }}
           path: target/test-inputs.tar.gz
           if-no-files-found: error
           retention-days: 3
@@ -239,7 +257,7 @@ jobs:
           fi
           tar -czf "dist/partly-$BINARY_TARGET.tar.gz" -C "$RUNNER_TEMP/partly-package" .
           # Keep source archives in test-inputs; attach the Linux copies once.
-          if [ "$RUNNER_OS" != Linux ]; then
+          if [ "$BINARY_TARGET" != x86_64-unknown-linux-musl ]; then
             rm "dist/partly_sdk-$RELEASE_VERSION.tar.gz" "dist/partly-rust-$RELEASE_VERSION.crate"
           fi
           python - <<'PY'
@@ -277,6 +295,9 @@ jobs:
           - runner: ubuntu-24.04
             os: Linux
             binary-target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            os: Linux-ARM64
+            binary-target: aarch64-unknown-linux-musl
           - runner: macos-15
             os: macOS
             binary-target: aarch64-apple-darwin
@@ -305,7 +326,14 @@ jobs:
           cargo fetch --locked
           PARTLY_PYTHON="$(command -v python)" cargo test --locked -p partly-e2e --test e2e \
             -- sdk::contract:: sdk::examples:: sdk::usage:: --test-threads=4
-      - name: Test the archived server and wheel outside the checkout
+      - name: Install release Python interpreters
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: |
+            3.12
+            3.13
+            3.14
+      - name: Test the archived server and every wheel outside the checkout
         env:
           BINARY_TARGET: ${{ matrix.binary-target }}
         run: |
@@ -322,11 +350,15 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             cmp target/test-notices/MUSL_NOTICES.txt "$RUNNER_TEMP/partly-unpacked/MUSL_NOTICES.txt"
           fi
-          python -m venv "$RUNNER_TEMP/partly-smoke"
-          "$RUNNER_TEMP/partly-smoke/bin/python" -m pip install --only-binary=:all: dist/*.whl trustme packaging
-          cp scripts/release_smoke.py "$RUNNER_TEMP/release_smoke.py"
-          cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/partly-smoke/bin/python" -I release_smoke.py "$RUNNER_TEMP/partly-unpacked/partly"
+          for minor in 12 13 14; do
+            venv="$RUNNER_TEMP/partly-smoke-$minor"
+            "python3.$minor" -m venv "$venv"
+            "$venv/bin/python" -m pip install --only-binary=:all: dist/*-cp3"$minor"-cp3"$minor"-*.whl 'openfeature-sdk>=0.10,<0.11' trustme packaging
+            "$venv/bin/python" -I scripts/release_smoke.py "$RUNNER_TEMP/partly-unpacked/partly"
+            if [ "$minor" != 14 ]; then
+              PARTLY_PYTHON="$venv/bin/python" cargo test --locked -p partly-e2e --test e2e sdk::contract::python::
+            fi
+          done
 
   bundle:
     name: Assemble the GitHub release
@@ -341,7 +373,7 @@ jobs:
         with:
           pattern: partly-*
           path: platform-artifacts
-      - name: Verify and combine both platform releases
+      - name: Verify and combine platform releases
         env:
           RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
         run: |
@@ -354,10 +386,55 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  registry-consumers:
+    name: Test combined npm and Go module packages (${{ matrix.runner }})
+    needs: bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: registry-consumers
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: release-assets
+      - name: Install and evaluate from the combined packages
+        env:
+          BINARY_TARGET: ${{ matrix.target }}
+          PARTLY_SDK_PACKAGES: ${{ github.workspace }}/release-assets
+          GONOSUMDB: github.com/ByteBaker/partly/sdk/go*
+          GOWORK: "off"
+        run: |
+          mkdir "$RUNNER_TEMP/partly-server"
+          tar -xzf "release-assets/partly-$BINARY_TARGET.tar.gz" -C "$RUNNER_TEMP/partly-server"
+          unzip -q release-assets/partly-go-proxy-*.zip -d "$RUNNER_TEMP/partly-go-proxy"
+          export PARTLY_BINARY="$RUNNER_TEMP/partly-server/partly"
+          export GOMODCACHE="$RUNNER_TEMP/partly-module-cache"
+          export GOPROXY="file://$RUNNER_TEMP/partly-go-proxy"
+          version=$(python -c 'import json; print(json.load(open("release-assets/release.json"))["version"])')
+          go mod download "github.com/ByteBaker/partly/sdk/go@v$version" "github.com/ByteBaker/partly/sdk/go/openfeature@v$version"
+          export GOPROXY="$GOPROXY,https://proxy.golang.org"
+          PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1 cargo test --locked -p partly-e2e --test e2e \
+            -- sdk::contract::go:: sdk::contract::node:: --test-threads=4
+
   github-release:
     name: Create draft GitHub release
     if: inputs.create_draft
-    needs: [candidate, bundle]
+    needs: [candidate, bundle, registry-consumers]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release

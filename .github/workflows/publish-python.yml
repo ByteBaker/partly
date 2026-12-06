@@ -32,6 +32,8 @@ jobs:
     if: github.repository == 'ByteBaker/partly' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.matrix.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,6 +52,22 @@ jobs:
           cp release-assets/*.whl release-assets/partly_sdk-*.tar.gz python-dist/
           python -m pip install 'twine>=7,<8'
           python -m twine check --strict python-dist/*
+      - name: Select the installation matrix for this release
+        id: matrix
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          targets = {"ubuntu-24.04": "x86_64-unknown-linux-musl", "macos-15": "aarch64-apple-darwin"}
+          versions = ["3.14"]
+          if json.loads(Path("release-assets/release.json").read_text()).get("format") == 2:
+              targets["ubuntu-24.04-arm"] = "aarch64-unknown-linux-musl"
+              versions = ["3.12", "3.13", "3.14"]
+          jobs = [{"runner": runner, "target": target, "python": version}
+                  for runner, target in targets.items() for version in versions]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("targets=" + json.dumps({"include": jobs}), file=output)
+          PYTHON
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-distributions
@@ -83,7 +101,7 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   verify-testpypi:
-    name: Install from TestPyPI on ${{ matrix.runner }}
+    name: Install from TestPyPI on ${{ matrix.runner }} (CPython ${{ matrix.python }})
     if: >-
       always() && needs.prepare.result == 'success' &&
       (needs.testpypi.result == 'success' || inputs.registry == 'pypi')
@@ -92,19 +110,15 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-          - runner: macos-15
-            target: aarch64-apple-darwin
+      matrix: ${{ fromJSON(needs.prepare.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-validation
@@ -121,7 +135,8 @@ jobs:
           "$python_bin" -m pip install --no-index --no-deps --find-links registry-files "partly-sdk==$version"
           mkdir "$RUNNER_TEMP/server"
           tar -xzf "release-assets/partly-$BINARY_TARGET.tar.gz" -C "$RUNNER_TEMP/server"
-          cp scripts/release_smoke.py "$RUNNER_TEMP/release_smoke.py"
+          commit=$(python -c 'import json; print(json.load(open("release-assets/release.json"))["commit"])')
+          git show "$commit:scripts/release_smoke.py" > "$RUNNER_TEMP/release_smoke.py"
           cd "$RUNNER_TEMP"
           "$python_bin" -I release_smoke.py "$RUNNER_TEMP/server/partly"
 

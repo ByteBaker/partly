@@ -5,6 +5,8 @@
 
 import io
 import json
+import tarfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -23,32 +25,85 @@ def checksums(directory):
     ))
 
 
+def write_archive(path, root, contents):
+    with tarfile.open(path, "w:gz") as archive:
+        for name, value in contents.items():
+            member = tarfile.TarInfo(f"{root}/{name}")
+            data = value.encode()
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+
+
 @pytest.fixture
 def artifacts(tmp_path):
     source = tmp_path / "artifacts"
     for target, (platform, wheel_tag) in release.PLATFORMS.items():
         directory = source / f"partly-{target}"
         directory.mkdir(parents=True)
-        wheel = f"partly_sdk-{VERSION}-cp314-cp314-{wheel_tag.replace('*', '_2_17')}.whl"
-        (directory / wheel).write_text("wheel")
+        for abi in (312, 313, 314):
+            wheel = f"partly_sdk-{VERSION}-cp{abi}-cp{abi}-{wheel_tag.replace('*', '_2_17')}.whl"
+            (directory / wheel).write_text("wheel")
         for name in release.platform_files(directory, VERSION, target):
             (directory / name).write_text(f"{platform}: {name}")
+        go = f"partly-go-{VERSION}-{platform}"
+        module = "github.com/ByteBaker/partly/sdk/go"
+        sources = {"go.mod": f"module {module}\n", "openfeature/go.mod": f"module {module}/openfeature\n\nreplace {module} => ..\n",
+                   f"native/{platform.replace('-', '_')}/libpartly_ffi.a": platform}
+        write_archive(directory / (go + ".tar.gz"), go, sources)
+        write_archive(directory / f"partly-node-{VERSION}-{platform}.tgz", "package", {
+            "package.json": json.dumps({"name": "partly-sdk", "version": VERSION, "private": True, "os": [platform.split("-")[0]]}),
+            f"native/{platform.replace('amd64', 'x64')}/partly.node": platform,
+        })
         checksums(directory)
     return source
 
 
-def test_assembles_two_platforms_with_one_source_and_crate(artifacts, tmp_path):
+def test_assembles_native_platforms_with_one_source_and_crate(artifacts, tmp_path):
     output = tmp_path / "release"
     release.assemble(artifacts, output, VERSION, COMMIT, "123")
-    assert len(release.verify(output)) == 11
+    assert len(release.verify(output)) == 23
     assert len(list(output.glob("*.crate"))) == 1
     assert len(list(output.glob("partly_sdk-*.tar.gz"))) == 1
     assert json.loads((output / "release.json").read_text()) == {
-        "version": VERSION, "commit": COMMIT, "run_id": 123, "repository": release.REPOSITORY,
+        "version": VERSION, "commit": COMMIT, "run_id": 123, "repository": release.REPOSITORY, "format": 2,
     }
 
 
-@pytest.mark.parametrize("failure", ["missing", "extra", "changed", "wrong-version", "symlink", "missing-platform"])
+def test_original_alpha_can_still_be_promoted_but_new_bundles_require_all_targets(tmp_path):
+    for target in ("aarch64-apple-darwin", "x86_64-unknown-linux-musl"):
+        wheel = release.PLATFORMS[target][1].replace("*", "_2_17")
+        (tmp_path / f"partly_sdk-{VERSION}-cp314-cp314-{wheel}.whl").touch()
+    files = release.expected_files(tmp_path, *release.ORIGINAL_ALPHA, {})
+    assert len(files) == 11 and "release.json" in files
+    with pytest.raises(ValueError, match="format"):
+        release.expected_files(tmp_path, "v0.0.1", COMMIT, {})
+    with pytest.raises(ValueError, match="cp312"):
+        release.expected_files(tmp_path, "v0.0.1", COMMIT, {"format": 2})
+
+
+def test_registry_artifacts_include_all_native_libraries_and_isolated_modules(artifacts, tmp_path):
+    output = tmp_path / "release"
+    release.assemble(artifacts, output, VERSION, COMMIT, "123")
+    with tarfile.open(output / f"partly-sdk-{VERSION}.tgz") as node:
+        assert {"package/native/darwin-arm64/partly.node", "package/native/linux-arm64/partly.node",
+                "package/native/linux-x64/partly.node"} <= set(node.getnames())
+        metadata = node.extractfile("package/package.json")
+        assert metadata is not None and "private" not in json.load(metadata)
+    with zipfile.ZipFile(output / f"partly-go-proxy-{VERSION}.zip") as proxy:
+        base = "github.com/!byte!baker/partly/sdk/go"
+        for suffix in ("", "/openfeature"):
+            stem = base + suffix + f"/@v/v{VERSION}"
+            with zipfile.ZipFile(io.BytesIO(proxy.read(stem + ".zip"))) as module:
+                prefix = f"github.com/ByteBaker/partly/sdk/go{suffix}@v{VERSION}/"
+                assert all(name.startswith(prefix) for name in module.namelist())
+                assert module.read(prefix + "go.mod") == proxy.read(stem + ".mod")
+                assert b"replace " not in proxy.read(stem + ".mod")
+                libs = [name for name in module.namelist() if name.endswith(".a")]
+                assert len(libs) == (0 if suffix else 3)
+                assert prefix + "openfeature/go.mod" not in module.namelist()
+
+
+@pytest.mark.parametrize("failure", ["missing", "extra", "changed", "wrong-version", "symlink", "missing-platform", "missing-abi", "missing-native"])
 def test_bad_artifacts_never_create_a_release(artifacts, tmp_path, failure):
     directory = artifacts / "partly-x86_64-unknown-linux-musl"
     source = directory / f"partly-rust-{VERSION}.crate"
@@ -66,6 +121,13 @@ def test_bad_artifacts_never_create_a_release(artifacts, tmp_path, failure):
         target = tmp_path / "outside"
         source.rename(target)
         source.symlink_to(target)
+    elif failure == "missing-native":
+        name = f"partly-node-{VERSION}-linux-amd64.tgz"
+        write_archive(directory / name, "package", {"package.json": json.dumps({"name": "partly-sdk", "version": VERSION})})
+        checksums(directory)
+    elif failure == "missing-abi":
+        next(directory.glob("*cp312*.whl")).unlink()
+        checksums(directory)
     else:
         directory.rename(tmp_path / "removed-platform")
     with pytest.raises(ValueError):
@@ -142,7 +204,7 @@ def test_python_registry_requires_all_files_and_matching_hashes(artifacts, tmp_p
     downloaded.mkdir()
     check_test_registry.check_python(output, downloaded, VERSION)
     assert {p.name for p in downloaded.iterdir()} == {p.name for p in files}
-    records[0]["digests"]["sha256"] = "0" * 64
+    records[0]["digests"] = {"sha256": "0" * 64}
     with pytest.raises(ValueError, match="differs"):
         check_test_registry.check_python(output, downloaded, VERSION)
     records.pop()

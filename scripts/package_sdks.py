@@ -22,8 +22,8 @@ def build(output: Path, *, allow_dirty: bool = False) -> None:
         raise ValueError("sdk/node/package.json version must match Cargo.toml before packaging")
     output.mkdir(parents=True, exist_ok=True)
     go_os, go_arch = subprocess.check_output(["go", "env", "GOOS", "GOARCH"], text=True).split()
-    if (go_os, go_arch) not in {("darwin", "arm64"), ("linux", "amd64")}:
-        raise ValueError("Release packages support macOS ARM64 and Linux x86_64")
+    if (go_os, go_arch) not in {("darwin", "arm64"), ("linux", "amd64"), ("linux", "arm64")}:
+        raise ValueError("Release packages support macOS ARM64, Linux ARM64 and Linux x86_64")
     platform = f"{go_os}-{go_arch}"
     # Verify a fresh archive so a previous unpublished alpha cannot mask missing files.
     with tempfile.TemporaryDirectory(prefix="partly-crates-") as temporary:
@@ -41,7 +41,7 @@ def build(output: Path, *, allow_dirty: bool = False) -> None:
     go_root = ROOT / "sdk/go"
     go_name = f"partly-go-{version}-{platform}"
     with tarfile.open(output / f"{go_name}.tar.gz", "w:gz") as archive:
-        for name in ("go.mod", "client.go", "native.go", "usage.go", "values.go", "client_test.go", "usage_test.go", "values_test.go", "README.md", "LICENSE",
+        for name in ("go.mod", *sorted(p.name for p in go_root.glob("*.go")), "README.md", "LICENSE",
                      "NOTICE", "THIRD_PARTY_NOTICES.txt", "RUST_STDLIB_NOTICES.html"):
             archive.add(go_root / name, arcname=f"{go_name}/{name}")
         archive.add(go_root / "openfeature", arcname=f"{go_name}/openfeature")
