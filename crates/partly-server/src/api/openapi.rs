@@ -78,7 +78,7 @@ impl ToSchema for SavedFlag {
         (name = "Session", description = "Setup and dashboard authentication"),
         (name = "Types", description = "Immutable named result schemas. Viewer reads; Manager or higher creates and deletes unused types."),
         (name = "Flags", description = "Viewer reads; Editor or higher writes"),
-        (name = "Applications", description = "Viewer reads; Manager or higher writes. Only managers and administrators receive key secrets."),
+        (name = "Applications", description = "Viewer reads; Manager or higher writes. Key secrets are returned only at issuance."),
         (name = "Users", description = "Instance administrator only"),
         (name = "Audits", description = "Environment-scoped, read-only history; Viewer or higher"),
         (name = "SDK", description = "Application-scoped API Keys. Cannot perform dashboard administration.")

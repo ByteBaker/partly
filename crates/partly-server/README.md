@@ -77,7 +77,7 @@ Missing database: Partly shows setup on a loopback address without creating file
 
 Existing database: Partly checks its schema, integrity, credentials, and policies before serving requests. Invalid or incompatible files are rejected, never reset. Schema v1 has no migrations; older incompatible POC databases need a fresh `--db` path.
 
-Passwords use salted Argon2id hashes. API Keys are plaintext, so keep the database and backups private. New database files use owner-only permissions on Unix.
+Passwords use salted Argon2id hashes. New API Keys contain 256 random bits. SQLite stores their SHA-256 hashes and masked identifiers. Copy the secret when you create the key or its application. If you lose it, issue a replacement and revoke the old key. Databases from the earlier plaintext-key prerelease require the matching executable. Keep those databases and backups private and rotate keys that may have been exposed.
 
 A persistent `<database>.lock` file prevents concurrent servers or password resets. Do not remove it while Partly is running; the OS releases the lock on exit. Unix databases with multiple hard links are rejected; remove extra links or use an independent copy. Symbolic links share the original database lock.
 
@@ -89,7 +89,7 @@ The initial administrator creates individual accounts in **Users**. Passwords ar
 | --- | --- | --- | --- | --- |
 | Read flags, types, app selections, masked key identifiers, and audits | ✅ | ✅ | ✅ | ✅ |
 | Create, change, and delete flags | ❌ | ✅ | ✅ | ✅ |
-| Manage types, apps, assignments, and keys; read key secrets | ❌ | ❌ | ✅ | ✅ |
+| Manage types, apps, assignments, and keys | ❌ | ❌ | ✅ | ✅ |
 | Manage users and permissions; access every environment | ❌ | ❌ | ❌ | ✅ |
 
 Roles apply only to assigned environments. Accounts without assignments can sign in but cannot read environment data. Changes to permissions, passwords, or account status invalidate all of that account's sessions. Existing API Keys are application credentials: disabling their creator does not revoke those keys. Revoke them separately when needed.
@@ -111,15 +111,13 @@ The username, flags, and API Keys stay unchanged. The password reset is recorded
 
 ## Backup, restore, and upgrades
 
-Stop Partly and wait for it to exit, then copy the database:
+Back up a running or stopped Partly instance to a new file with the bundled command.
 
 ```sh
-umask 077
-cp -p ./partly.db ./partly-backup.db
-chmod 600 ./partly-backup.db
+./target/release/partly backup --db ./partly.db --output ./partly-backup.db
 ```
 
-Restart with the original path. Never copy a live database: transactions may depend on journal files. The `.lock` file is not part of the backup. Backups contain readable API Keys.
+SQLite takes a consistent snapshot of committed changes, including writes in its journal. Partly validates the snapshot before publishing the file with owner-only permissions on Unix. Choose a new filename such as `backup.db`. SQLite journal and Partly lock filename suffixes are reserved. An existing output file is preserved. If the process is killed, a private `.partly-backup-*` working directory may remain beside the requested output. Restore only from the completed output file. Protect backups because they contain account password hashes, policies and audit history. A live database also needs its journal files, so use the backup command instead of copying it.
 
 To restore, stop the server, copy the backup to a **new** path, and start Partly with that path:
 
@@ -129,9 +127,9 @@ chmod 600 ./partly-restored.db
 ./target/release/partly serve --db ./partly-restored.db
 ```
 
-For HTTPS, add your usual TLS flags. Sign in and verify flags and application access before removing the original file.
+For HTTPS, add your usual TLS flags. Sign in and check flags, assignments and key access. Clients refresh to the restored policy on their next successful poll. A backup can restore keys revoked after its creation. Reconcile these revocations before exposing the restored server to applications. Keep the original database for recovery.
 
-Before upgrading, back up the stopped database and keep the old executable. This alpha has no schema migrations. If a future upgrade changes the schema, rollback requires the matching older executable and its pre-upgrade backup.
+Before upgrading, back up the database using its matching version and keep the old executable. This alpha has no schema migrations. If a future upgrade changes the schema, rollback requires the matching older executable and its pre-upgrade backup.
 
 ## Dashboard
 
@@ -146,14 +144,14 @@ flowchart LR
 
 Use a current browser; dropdowns require the Popover API. Sign in at `/`. The environment selector reloads the page with the environment in the URL, such as `/environments/production/flags`.
 
-- **Feature flags:** create and edit flags in the current environment. Choose a result type and an everyone, percentage, custom-rule, or nobody rollout. Unsaved changes trigger navigation warnings; saving one flag preserves other drafts. Existing edits and deletions always list affected apps (including an empty list) and require the exact `environment/flag_name`. Concurrent changes invalidate the confirmation.
-- **Apps & Keys:** create an app, select its flags, and copy its permanent application ID. A Default API Key is generated automatically. Create extra keys for rotation; rename, copy, reveal, or revoke active keys. Revoked keys remain in history with a partial identifier and dates, but no copy/reveal. Apps are separate in each environment; newly created flags are not automatically assigned.
+- **Feature flags:** create and edit flags in the current environment. Choose a result type and an everyone, percentage, custom-rule, or nobody rollout. Unsaved changes trigger navigation warnings; saving one flag preserves other drafts. Existing edits and deletions always list affected apps (including an empty list) and require the exact `environment/flag_name`. A newer change to the flag invalidates the open editor. Changes to affected applications invalidate the confirmation.
+- **Apps & Keys:** create an app, select its flags, and copy its permanent application ID. A Default API Key is generated automatically. Copy the secret from its new key row before leaving or reloading the page. Create extra keys for rotation, and rename or revoke active keys. Revoked keys remain in history with a partial identifier and dates, but no copy/reveal. Apps are separate in each environment; newly created flags are not automatically assigned.
 - **Types:** define named enums and flat JSON records for flag results. Names and definitions stay fixed. Managers can create types and delete unused ones; other environment members can inspect them.
-- **Audits:** browse readable state changes, affected applications, and action/application filters. Updates show before → after; creation shows the initial state. Entries and their changes are saved in one transaction. Each change identifies the signed-in account. User and permission changes are recorded too.
+- **Audits:** browse readable state changes, affected applications, and action/application filters. Updates show before → after; creation shows the initial state. Entries and their changes are saved in one transaction. Editors can open the latest update to an existing flag, choose **Restore previous settings**, review the affected apps, and confirm. Restoring saves a new audited edit and preserves current assignments. Older changes and deleted or recreated flags cannot be restored this way. Each change identifies the signed-in account. User and permission changes are recorded too.
 - **Docs:** choose Python, Rust, Go, or Node.js, then Quickstart or Typed results. Copy the tested example and replace its URL, environment, application ID, and API Key constants. Each initializes once, reuses the client for local evaluation, handles errors, and closes at shutdown.
 - **Users** (administrators only): create accounts, set environment roles, reset passwords, or disable access. Changes sign the affected user out. The initial administrator stays enabled for offline recovery.
 
-API Keys read policies and report usage; they cannot edit flags or accounts. Masking hides keys visually; administrators and environment managers receive their values; other users receive only masked identifiers. When a policy or usage response confirms revocation, the SDK clears its policy and stops evaluation and background work. Disconnected SDKs cannot discover revocation until they communicate again. Ordinary network and server failures preserve the accepted policy.
+API Keys read policies and report usage; they cannot edit flags or accounts. The application list shows only masked identifiers, including for administrators. When a policy or usage response confirms revocation, the SDK clears its policy and stops evaluation and background work. Disconnected SDKs cannot discover revocation until they communicate again. Ordinary network and server failures preserve the accepted policy.
 
 ![Audit history with before and after states and affected applications](../../docs/images/audits.png)
 
@@ -184,6 +182,8 @@ The standalone executable can also export it without opening a database or start
 ```
 
 Omit `--output` to print JSON to standard output. Import the document into your OpenAPI viewer or API client. The dashboard's **Docs** tab remains focused on SDK examples.
+
+Flag list, create, and update responses return `X-Partly-Version`. Preserve that header with the displayed flag and send it with the impact token when saving or deleting. A stale version returns 409.
 
 Dashboard writes use a session cookie and `X-Partly-Request: dashboard`. API Keys use bearer authentication with `X-Partly-Environment` and `X-Partly-Application`; they can only download policy and report usage. Confirmed revocation is a terminal `401` with `code: "key_revoked"` and `X-Partly-Error: key_revoked`. Ordinary failures preserve the SDK's accepted policy.
 

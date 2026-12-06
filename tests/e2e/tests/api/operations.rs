@@ -121,7 +121,7 @@ async fn hard_linked_database_is_rejected_without_changes() -> Result {
 }
 
 #[tokio::test]
-async fn stopped_backup_restores_flags_keys_and_admin() -> Result {
+async fn live_backup_restores_committed_flags_keys_and_admin() -> Result {
     let (mut server, admin) = fixture().await?;
     let key = admin.key("development").await?;
     admin
@@ -146,10 +146,51 @@ async fn stopped_backup_restores_flags_keys_and_admin() -> Result {
         )
         .await?;
     admin.flag("development", "layout", json!({"mode":"typed","result_type":"Layout","selected":"wide","other":"compact","rollout":{"mode":"enabled"}})).await?;
-    server.stop().await?;
+    let audits = admin.get("/api/environments/development/audits").await?;
     let backup = server.directory.path().join("backup.db");
-    fs::copy(&server.db, &backup)?;
-    server.start().await?;
+    let cmd = [
+        "backup",
+        "--db",
+        server.db.to_str().unwrap(),
+        "--output",
+        backup.to_str().unwrap(),
+    ];
+    // Leave an uncommitted write on the live database. The snapshot must see the last commit.
+    let mut db = server.database()?;
+    let tx = db.transaction()?;
+    tx.execute(
+        "UPDATE applications SET name = 'Uncommitted' WHERE id = ?1",
+        [text(&key["application_id"])],
+    )?;
+    let result = command(&cmd, None).await?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    tx.rollback()?;
+    drop(db);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&backup)?.permissions().mode() & 0o777, 0o600);
+    }
+    let original = fs::read(&backup)?;
+    assert!(!command(&cmd, None).await?.status.success());
+    assert_eq!(fs::read(&backup)?, original);
+    let db_path = server.db.to_str().unwrap();
+    let sidecar = format!("{db_path}-WAL");
+    failed(
+        &command(&["backup", "--db", db_path, "--output", &sidecar], None).await?,
+        "sidecar",
+    );
+    assert!(!Path::new(&sidecar).exists());
+    assert!(
+        !command(&["backup", "--db", db_path, "--output", db_path], None)
+            .await?
+            .status
+            .success()
+    );
     server
         .login("admin", PASSWORD)
         .await?
@@ -165,15 +206,21 @@ async fn stopped_backup_restores_flags_keys_and_admin() -> Result {
     restored.start().await?;
     let recovered = restored.login("admin", PASSWORD).await?;
     assert_eq!(
+        recovered
+            .get("/api/environments/development/audits")
+            .await?,
+        audits
+    );
+    assert_eq!(
         recovered.get("/api/environments/development/flags").await?["new_checkout"],
         json!({"mode":"percentage","percentage":25})
     );
-    let saved =
-        recovered.get("/api/environments/development/apps").await?["applications"][0]["keys"]
-            .clone();
+    let apps = recovered.get("/api/environments/development/apps").await?;
+    assert_eq!(apps["applications"][0]["name"], "Test application");
+    let saved = &apps["applications"][0]["keys"];
     assert_eq!(saved.as_array().unwrap().len(), 1);
     assert_eq!(saved[0]["name"], "Retained application");
-    assert_eq!(saved[0]["secret"], key["secret"]);
+    assert!(saved[0]["secret"].is_null());
     let policy = status(
         restored
             .api(false)?
@@ -192,11 +239,37 @@ async fn stopped_backup_restores_flags_keys_and_admin() -> Result {
     assert_eq!(policy["flags"]["layout"]["selected"], "wide");
     assert_eq!(policy["flags"]["new_checkout"]["percentage"], 25);
     assert_eq!(
-        server
+        restored
             .database()?
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
         1
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_plaintext_schema_is_preserved_and_cannot_be_backed_up_as_current() -> Result {
+    let (mut server, _) = fixture().await?;
+    server.stop().await?;
+    server.database()?.execute_batch(
+        "ALTER TABLE sdk_keys RENAME COLUMN key_hash TO secret_hash;
+        ALTER TABLE sdk_keys ADD COLUMN secret TEXT;",
+    )?;
+    let original = fs::read(&server.db)?;
+    let output = server.directory.path().join("incompatible.db");
+    let args = [
+        "backup",
+        "--db",
+        server.db.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ];
+    let files_before = fs::read_dir(server.directory.path())?.count();
+    assert!(!command(&args, None).await?.status.success());
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(server.directory.path())?.count(), files_before);
+    assert!(server.start().await.is_err());
+    assert_eq!(fs::read(&server.db)?, original);
     Ok(())
 }
 

@@ -4,10 +4,6 @@
 use super::{Store, audits::audit, models::SdkKey, secret};
 use crate::ApiError;
 use partly::evaluator::Policy;
-use rand::{
-    distributions::{Alphanumeric, DistString},
-    rngs::OsRng,
-};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -37,7 +33,7 @@ impl Store {
 
     pub(super) fn read_keys(db: &Connection, application: &str) -> Result<Vec<SdkKey>, ApiError> {
         let mut query = db.prepare(
-            "SELECT id, name, secret, masked_secret, created_at, revoked_at, (SELECT \
+            "SELECT id, name, masked_secret, created_at, revoked_at, (SELECT \
             MAX(last_used_at) FROM flag_usage u WHERE u.api_key_id = sdk_keys.id) FROM sdk_keys \
             WHERE application_id = ?1 ORDER BY rowid",
         )?;
@@ -46,11 +42,11 @@ impl Store {
                 Ok(SdkKey {
                     id: r.get(0)?,
                     name: r.get(1)?,
-                    secret: r.get(2)?,
-                    masked_secret: r.get(3)?,
-                    created_at: r.get(4)?,
-                    revoked_at: r.get(5)?,
-                    last_used_at: r.get(6)?,
+                    secret: None,
+                    masked_secret: r.get(2)?,
+                    created_at: r.get(3)?,
+                    revoked_at: r.get(4)?,
+                    last_used_at: r.get(5)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -66,14 +62,14 @@ impl Store {
     ) -> Result<SdkKey, ApiError> {
         let name = key_name(name)?;
         let id = secret()[..16].to_owned();
-        let key = format!("pk_{}", Alphanumeric.sample_string(&mut OsRng, 24));
+        let key = format!("pk_{}", secret());
         let masked = format!("{}••••••••••••{}", &key[..7], &key[key.len() - 4..]);
         let hash = format!("{:x}", Sha256::digest(key.as_bytes()));
-        // shortcut: SDK keys are plaintext in the local POC, add protected storage before production use.
-        db.execute(
-            "INSERT INTO sdk_keys (id, application_id, secret, secret_hash, masked_secret, name) \
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, app, key, hash, masked, name],
+        let created_at = db.query_row(
+            "INSERT INTO sdk_keys (id, application_id, key_hash, masked_secret, name) \
+            VALUES (?1, ?2, ?3, ?4, ?5) RETURNING created_at",
+            params![id, app, hash, masked, name],
+            |row| row.get(0),
         )?;
         audit(
             db,
@@ -84,10 +80,15 @@ impl Store {
             name,
             json!({"application_id": app, "masked_secret": masked}),
         )?;
-        Self::read_keys(db, app)?
-            .into_iter()
-            .find(|key| key.id == id)
-            .ok_or_else(|| ApiError::internal("Cannot read new API Key"))
+        Ok(SdkKey {
+            id,
+            name: name.into(),
+            secret: Some(key),
+            masked_secret: masked,
+            created_at,
+            revoked_at: None,
+            last_used_at: None,
+        })
     }
 
     pub fn create_key(
@@ -140,7 +141,7 @@ impl Store {
                 )?;
             }
         } else {
-            tx.execute("UPDATE sdk_keys SET secret = NULL, revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", [id])?;
+            tx.execute("UPDATE sdk_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", [id])?;
             audit(
                 &tx,
                 (actor, &env),
@@ -190,7 +191,7 @@ impl Store {
         ) = db
             .query_row(
                 "SELECT a.environment, a.id, k.revoked_at, a.revision, k.id FROM sdk_keys k JOIN \
-            applications a ON a.id = k.application_id WHERE k.secret_hash = ?1",
+            applications a ON a.id = k.application_id WHERE k.key_hash = ?1",
                 [hash],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )

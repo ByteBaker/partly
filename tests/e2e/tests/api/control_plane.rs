@@ -54,10 +54,7 @@ async fn delayed_setup_and_restart() -> Result {
         .send()
         .await?;
     assert_eq!(response.headers()["cache-control"], "no-store");
-    assert_eq!(
-        status(response, 200).await?["applications"][0]["keys"][0]["secret"],
-        key["secret"]
-    );
+    assert!(status(response, 200).await?["applications"][0]["keys"][0]["secret"].is_null());
     assert_eq!(
         admin
             .request(
@@ -111,10 +108,7 @@ async fn delayed_setup_and_restart() -> Result {
         .unwrap()
         .to_owned();
     status(response, 200).await?;
-    assert_eq!(
-        admin.get("/api/environments/development/apps").await?["applications"][0]["keys"][0]["secret"],
-        key["secret"]
-    );
+    assert!(admin.get("/api/environments/development/apps").await?["applications"][0]["keys"][0]["secret"].is_null());
     assert_eq!(
         admin.get("/api/environments/development/flags").await?["new_checkout"]["percentage"],
         25

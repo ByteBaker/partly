@@ -25,6 +25,7 @@ fn failed_writes_preserve_cached_policy_and_committed_changes_replace_it() -> Re
     let flag: Flag = serde_json::from_value(json!({"mode":"typed","result_type":"string","selected":"yes","other":"no","rollout":{"mode":"enabled"}})).unwrap();
     store.save_flag("admin", "development", "flag", &flag, true)?;
     let app = store.save_application("admin", "development", None, "App", &["flag".into()])?;
+    let version = store.flag_version("development", Some("flag"))?;
     let secret = app.keys[0].secret.as_deref().unwrap();
     let before = serde_json::to_value(store.app_policy(secret, "development", &app.id)?).unwrap();
     let mut changed = flag;
@@ -41,8 +42,10 @@ fn failed_writes_preserve_cached_policy_and_committed_changes_replace_it() -> Re
         serde_json::to_value(store.app_policy(secret, "development", &app.id)?).unwrap(),
         before
     );
+    assert_eq!(store.flag_version("development", Some("flag"))?, version);
     store.db()?.execute_batch("DROP TRIGGER reject_audit;")?;
     store.save_flag("admin", "development", "flag", &changed, false)?;
+    assert!(store.flag_version("development", Some("flag"))? > version);
     let saved = store.app_policy(secret, "development", &app.id)?;
     assert_eq!(
         serde_json::to_value(&saved.flags["flag"]).unwrap(),

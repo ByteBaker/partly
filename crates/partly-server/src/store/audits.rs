@@ -34,6 +34,20 @@ pub(super) fn audit(
 }
 
 impl Store {
+    pub fn flag_version(&self, env: &str, key: Option<&str>) -> Result<i64, ApiError> {
+        let db = self.db()?;
+        Ok(match key {
+            Some(key) => db.query_row(
+                "SELECT COALESCE(MAX(id), 0) FROM audits WHERE environment = ?1 AND item_type = 'flag' AND item_id = ?2",
+                [env, key], |row| row.get(0),
+            )?,
+            None => db.query_row(
+                "SELECT COALESCE(MAX(id), 0) FROM audits WHERE environment = ?1",
+                [env], |row| row.get(0),
+            )?,
+        })
+    }
+
     pub fn audits(
         &self,
         env: &str,

@@ -3,6 +3,120 @@
 
 use super::*;
 
+#[tokio::test]
+async fn delayed_restore_cannot_replace_an_open_draft() -> Result {
+    let (server, admin) = fixture().await?;
+    for key in ["checkout", "search"] {
+        admin
+            .flag(
+                "development",
+                key,
+                json!({"mode":"percentage","percentage":25}),
+            )
+            .await?;
+        admin
+            .flag("development", key, json!({"mode":"disabled"}))
+            .await?;
+    }
+    run("restore-race", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "audits", "development").await?;
+        let checkout = entry(page, "checkout", "Updated")
+            .await?
+            .get_by_role(Button, named("Restore previous settings"));
+        let mut held = hold_route(page, "**/flags/checkout/impact").await?;
+        checkout.click(None).await?;
+        let request = pending(&mut held).await?;
+        entry(page, "search", "Updated")
+            .await?
+            .get_by_role(Button, named("Restore previous settings"))
+            .click(None)
+            .await?;
+        let modal = page.get_by_role(Dialog, named("Restore previous settings"));
+        modal
+            .get_by_label("Percentage for search", true)
+            .fill("75", None)
+            .await?;
+        request.continue_(None).await?;
+        expect(checkout).to_be_enabled().await?;
+        expect(modal.get_by_label("Flag key", true))
+            .to_have_value("search")
+            .await?;
+        expect(modal.get_by_label("Percentage for search", true))
+            .to_have_value("75")
+            .await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn restore_previous_settings_uses_current_confirmation_and_new_audit() -> Result {
+    let (server, admin) = fixture().await?;
+    let previous = json!({"mode":"typed","result_type":"string","selected":"new","other":"old","rollout":{"mode":"custom","action":"enable","groups":[[{"k":"plan","op":"matches","v":"pro"}]]}});
+    admin
+        .flag("development", "checkout", previous.clone())
+        .await?;
+    admin
+        .flag("development", "unrelated", json!({"mode":"enabled"}))
+        .await?;
+    let mut current = previous.clone();
+    current["rollout"] = json!({"mode":"disabled"});
+    admin.flag("development", "checkout", current).await?;
+    run("restore-flag", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "audits", "development").await?;
+        let latest = page.locator(".audit-row").first();
+        latest.locator("summary").click(None).await?;
+        latest
+            .get_by_role(Button, named("Restore previous settings"))
+            .click(None)
+            .await?;
+        let modal = page.get_by_role(Dialog, named("Restore previous settings"));
+        expect(modal.clone()).to_be_visible().await?;
+        expect(modal.get_by_label("Flag key", true))
+            .to_have_value("checkout")
+            .await?;
+        expect(modal.get_by_label("Flag key", true))
+            .to_have_attribute("readonly", "")
+            .await?;
+        expect(modal.get_by_label("Selected value", true))
+            .to_have_value("new")
+            .await?;
+        modal
+            .get_by_role(Button, named("Review changes"))
+            .click(None)
+            .await?;
+        expect(page.locator("#confirm-flag-label code"))
+            .to_have_text("development/checkout")
+            .await?;
+        confirm_flag(page, "checkout").await?;
+        expect(modal).to_be_hidden().await?;
+        expect(page.get_by_role(Status, None))
+            .to_have_text("Restored")
+            .await?;
+        let flags = admin.get("/api/environments/development/flags").await?;
+        assert_eq!(flags["checkout"], previous);
+        assert_eq!(flags["unrelated"], json!({"mode":"enabled"}));
+        let audits = admin.get("/api/environments/development/audits").await?;
+        assert_eq!(audits["audits"][0]["details"]["after"], previous);
+        let old = page.locator(".audit-row").nth(1);
+        old.locator("summary").click(None).await?;
+        old.get_by_role(Button, named("Restore previous settings"))
+            .click(None)
+            .await?;
+        expect(old.get_by_role(Alert, None))
+            .to_contain_text("Only the latest change")
+            .await?;
+        assert_eq!(
+            admin.get("/api/environments/development/flags").await?["checkout"],
+            previous
+        );
+        Ok(())
+    })
+    .await
+}
+
 async fn entry(page: &Page, name: &str, action: &str) -> Result<Locator> {
     let row = page
         .locator(".audit-row")

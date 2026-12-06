@@ -39,7 +39,7 @@ pub struct UserInput {
 pub struct SdkKey {
     pub(super) id: String,
     pub(super) name: String,
-    /// Null for revoked keys and for viewers/editors. Never returned after revocation.
+    /// Present only when the key is issued, including the first key of a new application.
     #[schema(required = true)]
     pub(super) secret: Option<String>,
     pub(super) masked_secret: String,

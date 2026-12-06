@@ -264,6 +264,7 @@ dialog::backdrop { background: rgb(19 32 52 / 38%); }
 .audit-action { justify-self: start; padding: 2px 7px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--accent-ink); font-size: 11px; font-weight: 600; }
 .audit-action[data-action=revoked], .audit-action[data-action=deleted] { color: var(--danger); border-color: var(--danger); }
 .audit-detail { padding: 16px 16px 16px 40px; }
+.audit-detail > button { margin-top: 12px; }
 .audit-change { display: grid; gap: 16px; }
 .audit-transition { grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
 .audit-state { min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-top: 3px solid var(--control); background: var(--inset); overflow-wrap: anywhere; }

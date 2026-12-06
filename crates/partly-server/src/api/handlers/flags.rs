@@ -18,6 +18,12 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+type VersionHeader = [(&'static str, String); 1];
+
+fn version_header(version: i64) -> VersionHeader {
+    [("x-partly-version", version.to_string())]
+}
+
 /// List shared flags in an environment.
 #[utoipa::path(
     get,
@@ -26,18 +32,27 @@ use sha2::{Digest, Sha256};
     params(("env" = String, Path)),
     security(("session" = [])),
     responses(
-        (status = 200, description = "Success", body = std::collections::BTreeMap<String, Flag>)
+        (status = 200, description = "Success", body = std::collections::BTreeMap<String, Flag>, headers(("X-Partly-Version" = i64, description = "Baseline for edits to flags in this response")))
     )
 )]
 pub(crate) async fn flags(
     State(app): State<App>,
     headers: HeaderMap,
     Path(env): Path<String>,
-) -> Result<Json<std::collections::BTreeMap<String, Flag>>, ApiError> {
+) -> Result<
+    (
+        VersionHeader,
+        Json<std::collections::BTreeMap<String, Flag>>,
+    ),
+    ApiError,
+> {
     app.run(move |s| {
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Viewer)?;
-        Ok(Json(s.policy(&env)?.flags))
+        Ok((
+            version_header(s.flag_version(&env, None)?),
+            Json(s.policy(&env)?.flags),
+        ))
     })
     .await
 }
@@ -77,7 +92,7 @@ fn parse_flag<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T
     params(("env" = String, Path)),
     security(("session" = [])),
     responses(
-        (status = 201, description = "Success", body = SavedFlag),
+        (status = 201, description = "Success", body = SavedFlag, headers(("X-Partly-Version" = i64, description = "Saved flag version"))),
         (status = 409, description = "Conflict, duplicate, or stale flag impact token", body = api::ErrorBody),
         (status = 413, description = "Request exceeds 16 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Expected JSON content type", body = api::ErrorBody),
@@ -89,14 +104,18 @@ pub(crate) async fn create_flag(
     headers: HeaderMap,
     Path(env): Path<String>,
     body: Bytes,
-) -> Result<(StatusCode, Json<SavedFlag>), ApiError> {
+) -> Result<(StatusCode, VersionHeader, Json<SavedFlag>), ApiError> {
     app.run(move |s| {
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Editor)?;
         // Rule validation compiles regex; do it after auth on the blocking worker.
         let input: SavedFlag = parse_flag(&headers, &body)?;
         s.save_flag(&user.username, &env, &input.key, &input.flag, true)?;
-        Ok((StatusCode::CREATED, Json(input)))
+        Ok((
+            StatusCode::CREATED,
+            version_header(s.flag_version(&env, Some(&input.key))?),
+            Json(input),
+        ))
     })
     .await
 }
@@ -107,10 +126,10 @@ pub(crate) async fn create_flag(
     path = "/api/environments/{env}/flags/{key}",
     tag = "Flags",
     request_body = Flag,
-    params(("env" = String, Path), ("key" = String, Path), ("X-Partly-Confirm" = String, Header, description = "Exact case-sensitive environment/flag_name"), ("X-Partly-Impact" = String, Header, description = "Token returned by the impact endpoint; stale previews return 409")),
+    params(("env" = String, Path), ("key" = String, Path), ("X-Partly-Version" = i64, Header, description = "Version at the time the flag was read"), ("X-Partly-Confirm" = String, Header, description = "Exact case-sensitive environment/flag_name"), ("X-Partly-Impact" = String, Header, description = "Token returned by the impact endpoint; stale previews return 409")),
     security(("session" = [])),
     responses(
-        (status = 200, description = "Success", body = SavedFlag),
+        (status = 200, description = "Success", body = SavedFlag, headers(("X-Partly-Version" = i64, description = "Saved flag version"))),
         (status = 409, description = "Conflict, duplicate, or stale flag impact token", body = api::ErrorBody),
         (status = 404, description = "Requested item not found", body = api::ErrorBody),
         (status = 413, description = "Request exceeds 16 KiB", body = String, content_type = "text/plain"),
@@ -123,7 +142,7 @@ pub(crate) async fn save_flag(
     headers: HeaderMap,
     Path((env, key)): Path<(String, String)>,
     body: Bytes,
-) -> Result<Json<SavedFlag>, ApiError> {
+) -> Result<(VersionHeader, Json<SavedFlag>), ApiError> {
     app.run(move |s| {
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Editor)?;
@@ -134,7 +153,10 @@ pub(crate) async fn save_flag(
         flag.validate().map_err(ApiError::bad)?;
         check_flag_confirmation(s, &headers, &env, &key)?;
         s.save_flag(&user.username, &env, &key, &flag, false)?;
-        Ok(Json(SavedFlag { key, flag }))
+        Ok((
+            version_header(s.flag_version(&env, Some(&key))?),
+            Json(SavedFlag { key, flag }),
+        ))
     })
     .await
 }
@@ -144,7 +166,7 @@ pub(crate) async fn save_flag(
     delete,
     path = "/api/environments/{env}/flags/{key}",
     tag = "Flags",
-    params(("env" = String, Path), ("key" = String, Path), ("X-Partly-Confirm" = String, Header, description = "Exact case-sensitive environment/flag_name"), ("X-Partly-Impact" = String, Header, description = "Token returned by the impact endpoint; stale previews return 409")),
+    params(("env" = String, Path), ("key" = String, Path), ("X-Partly-Version" = i64, Header, description = "Version at the time the flag was read"), ("X-Partly-Confirm" = String, Header, description = "Exact case-sensitive environment/flag_name"), ("X-Partly-Impact" = String, Header, description = "Token returned by the impact endpoint; stale previews return 409")),
     security(("session" = [])),
     responses(
         (status = 204, description = "No content"),
@@ -173,6 +195,7 @@ fn flag_impact_value(s: &Store, env: &str, key: &str) -> Result<api::Impact, Api
     let bytes = serde_json::to_vec(&json!({"flag": policy.flags.get(key), "applications": apps}))
         .map_err(|_| ApiError::internal("Cannot encode impact"))?;
     Ok(api::Impact {
+        version: s.flag_version(env, Some(key))?,
         applications: apps,
         token: format!("{:x}", Sha256::digest(bytes)),
     })
@@ -191,6 +214,16 @@ fn check_flag_confirmation(
         != Some(format!("{env}/{key}").as_str())
     {
         return Err(ApiError::bad("Confirm the exact environment/flag name"));
+    }
+    let baseline = headers
+        .get("x-partly-version")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<i64>().ok());
+    let valid = impact.version..=s.flag_version(env, None)?;
+    if !baseline.is_some_and(|version| valid.contains(&version)) {
+        return Err(ApiError::conflict(
+            "The flag changed. Reload and review the current flag.",
+        ));
     }
     if headers.get("x-partly-impact").and_then(|v| v.to_str().ok()) != Some(impact.token.as_str()) {
         return Err(ApiError::conflict(

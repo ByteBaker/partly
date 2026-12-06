@@ -49,7 +49,7 @@ async def exercise(url: str, bundle: Path, verify: ssl.SSLContext) -> None:
             assert client.evaluate("release_smoke", context={}) is Decision.ENABLED
             assert await client.refresh() is False
             impact = await admin.get("/api/environments/development/flags/release_smoke/impact")
-            response = await admin.put("/api/environments/development/flags/release_smoke", json={"mode": "disabled"}, headers={"X-Partly-Confirm": "development/release_smoke", "X-Partly-Impact": impact.json()["token"]})
+            response = await admin.put("/api/environments/development/flags/release_smoke", json={"mode": "disabled"}, headers={"X-Partly-Confirm": "development/release_smoke", "X-Partly-Impact": impact.json()["token"], "X-Partly-Version": str(impact.json()["version"])})
             assert response.status_code == 200
             assert await client.refresh() is True
             assert client.evaluate("release_smoke", context={}) is Decision.DISABLED

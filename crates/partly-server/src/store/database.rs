@@ -70,7 +70,7 @@ impl Store {
                 for query in [
                     "SELECT id, username, password_hash, is_admin, enabled FROM users",
                     "SELECT user_id, environment, role FROM permissions",
-                    "SELECT id, name, application_id, secret, secret_hash, masked_secret, created_at, revoked_at FROM sdk_keys",
+                    "SELECT id, name, application_id, key_hash, masked_secret, created_at, revoked_at FROM sdk_keys",
                     "SELECT id, environment, name, revision FROM applications",
                     "SELECT environment, application_id, flag_key FROM application_flags",
                     "SELECT id, environment, actor, action, item_type, item_id, item_name, \

@@ -6,14 +6,6 @@ use crate::ApiError;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-impl Application {
-    pub fn hide_secrets(&mut self) {
-        for key in &mut self.keys {
-            key.secret = None;
-        }
-    }
-}
-
 impl Store {
     pub(super) fn read_application(
         db: &Connection,
@@ -141,10 +133,11 @@ impl Store {
                 json!({"application_id": id, "before": before, "after": after}),
             )?;
         }
+        let mut app = Self::read_application(&tx, env, &id)?;
         if created {
-            Self::insert_key(&tx, actor, env, &id, "Default")?;
+            app.keys
+                .push(Self::insert_key(&tx, actor, env, &id, "Default")?);
         }
-        let app = Self::read_application(&tx, env, &id)?;
         tx.commit()?;
         Ok(app)
     }

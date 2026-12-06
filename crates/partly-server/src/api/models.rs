@@ -93,6 +93,8 @@ pub struct Usage {
 
 #[derive(Serialize, ToSchema)]
 pub struct Impact {
+    /// Latest committed audit ID for this flag.
+    pub version: i64,
     pub applications: Vec<AppReference>,
     /// Supply this token unchanged as X-Partly-Impact when saving or deleting.
     pub token: String,

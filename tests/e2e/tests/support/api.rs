@@ -59,10 +59,10 @@ impl Api {
                 .await?;
             request = request.header("X-Partly-Confirm", format!("{}/{}", parts[3], parts[5]));
             if impact.status().is_success() {
-                request = request.header(
-                    "X-Partly-Impact",
-                    text(&impact.json::<Value>().await?["token"]),
-                );
+                let impact = impact.json::<Value>().await?;
+                request = request
+                    .header("X-Partly-Impact", text(&impact["token"]))
+                    .header("X-Partly-Version", impact["version"].to_string());
             }
         }
         status(request.json(&body).send().await?, expected).await

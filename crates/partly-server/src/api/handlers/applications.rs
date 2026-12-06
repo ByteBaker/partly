@@ -11,7 +11,7 @@ use axum::{
     http::HeaderMap,
 };
 
-/// List applications and keys; secrets are null for viewers/editors and revoked keys.
+/// List applications and masked key identifiers. Secrets are returned only at issuance.
 #[utoipa::path(
     get,
     path = "/api/environments/{env}/apps",
@@ -30,13 +30,9 @@ pub(crate) async fn applications(
     app.run(move |s| {
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Viewer)?;
-        let mut apps = s.applications(&env)?;
-        if !user.allows(&env, Role::Manager) {
-            for app in &mut apps {
-                app.hide_secrets();
-            }
-        }
-        Ok(Json(api::Applications { applications: apps }))
+        Ok(Json(api::Applications {
+            applications: s.applications(&env)?,
+        }))
     })
     .await
 }

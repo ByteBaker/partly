@@ -37,10 +37,7 @@ async fn environment_permissions_are_enforced_on_every_api() -> Result {
         }
         let response = client.get(&format!("{path}/apps")).await?;
         assert!(!response.to_string().contains(text(&prod["secret"])));
-        assert_eq!(
-            response.to_string().contains(text(&key["secret"])),
-            role == "manager"
-        );
+        assert!(!response.to_string().contains(text(&key["secret"])));
         assert_eq!(
             response["applications"][0]["keys"][0]["masked_secret"],
             app["keys"][0]["masked_secret"]

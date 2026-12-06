@@ -159,6 +159,7 @@ async fn invalid_flags_do_not_change_policy() -> Result {
             .request(Method::PUT, &format!("{path}/existing"))
             .header("X-Partly-Confirm", "development/existing")
             .header("X-Partly-Impact", text(&impact["token"]))
+            .header("X-Partly-Version", impact["version"].to_string())
             .json(&flag)
             .send()
             .await?;

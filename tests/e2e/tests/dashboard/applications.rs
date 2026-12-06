@@ -116,10 +116,8 @@ async fn app_selection_confirmation_revoked_history_and_audits() -> Result {
         let field = billing.get_by_label("API Key for Default",true);
         let mask = field.input_value(None).await?;
         assert!(mask.contains('•'));
-        billing.get_by_role(Button,named("Reveal")).click(None).await?;
-        let secret = field.input_value(None).await?;
-        assert!(secret.starts_with(&mask[..7]) && secret.ends_with(&mask[mask.len()-4..]));
-        billing.get_by_role(Button,named("Hide")).click(None).await?;
+        expect(billing.get_by_role(Button,named("Reveal"))).to_have_count(0).await?;
+        expect(billing.get_by_role(Button,containing("Copy API Key"))).to_have_count(0).await?;
         expect(field).to_have_value(&mask).await?;
         billing.get_by_role(Button,named("Revoke")).click(None).await?;
         page.get_by_role(Dialog,named("Revoke API Key?")).get_by_role(Button,named("Revoke key")).click(None).await?;

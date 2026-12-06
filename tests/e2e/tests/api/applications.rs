@@ -157,12 +157,11 @@ async fn app_selection_keys_and_audits() -> Result {
         text(&retained["masked_secret"]).starts_with(&secret[..7])
             && text(&retained["masked_secret"]).ends_with(&secret[secret.len() - 4..])
     );
-    let (stored, digest): (Option<String>, String) = server.database()?.query_row(
-        "SELECT secret,secret_hash FROM sdk_keys WHERE id=?1",
+    let digest: String = server.database()?.query_row(
+        "SELECT key_hash FROM sdk_keys WHERE id=?1",
         [text(&old["id"])],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )?;
-    assert!(stored.is_none());
     assert_eq!(digest, format!("{:x}", Sha256::digest(secret.as_bytes())));
     let audits = admin.get("/api/environments/development/audits").await?["audits"].clone();
     let types: BTreeSet<_> = audits
@@ -231,6 +230,7 @@ async fn confirmation_is_exact_and_rejects_stale_impact() -> Result {
                 .request(Method::PUT, path)
                 .header("X-Partly-Confirm", confirm)
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", impact["version"].to_string())
                 .json(&json!({"mode":"disabled"}))
                 .send()
                 .await?,
@@ -245,6 +245,7 @@ async fn confirmation_is_exact_and_rejects_stale_impact() -> Result {
                 .request(method, path)
                 .header("X-Partly-Confirm", "development/shared")
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", impact["version"].to_string())
                 .json(&json!({"mode":"disabled"}))
                 .send()
                 .await?,
@@ -257,12 +258,22 @@ async fn confirmation_is_exact_and_rejects_stale_impact() -> Result {
         impact["applications"],
         json!([{"id":app["id"],"name":"Billing"}])
     );
+    let loaded = admin
+        .request(Method::GET, "/api/environments/development/flags")
+        .send()
+        .await?
+        .headers()["X-Partly-Version"]
+        .clone();
+    admin
+        .flag("development", "unrelated", json!({"mode":"enabled"}))
+        .await?;
     for (mode, expected) in [("disabled", 200), ("enabled", 409)] {
         status(
             admin
                 .request(Method::PUT, path)
                 .header("X-Partly-Confirm", "development/shared")
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", loaded.clone())
                 .json(&json!({"mode":mode}))
                 .send()
                 .await?,
@@ -270,6 +281,26 @@ async fn confirmation_is_exact_and_rejects_stale_impact() -> Result {
         )
         .await?;
     }
+    // A fresh impact preview cannot turn an old editor draft into a current edit.
+    let new_impact = admin.get(&format!("{path}/impact")).await?;
+    for method in [Method::PUT, Method::DELETE] {
+        for version in [
+            None,
+            Some("invalid".into()),
+            Some(i64::MAX.to_string()),
+            Some(impact["version"].to_string()),
+        ] {
+            let mut request = admin
+                .request(method.clone(), path)
+                .header("X-Partly-Confirm", "development/shared")
+                .header("X-Partly-Impact", text(&new_impact["token"]));
+            if let Some(version) = version {
+                request = request.header("X-Partly-Version", version);
+            }
+            status(request.json(&json!({"mode":"enabled"})).send().await?, 409).await?;
+        }
+    }
+
     let audit = admin.get("/api/environments/development/audits").await?["audits"][0].clone();
     assert_eq!(audit["details"]["before"], json!({"mode":"enabled"}));
     assert_eq!(audit["details"]["after"], json!({"mode":"disabled"}));
@@ -279,6 +310,22 @@ async fn confirmation_is_exact_and_rejects_stale_impact() -> Result {
         admin.get("/api/environments/development/apps").await?["applications"][0]["flags"],
         json!([])
     );
+    admin
+        .flag("development", "shared", json!({"mode":"disabled"}))
+        .await?;
+    let recreated = admin.get(&format!("{path}/impact")).await?;
+    status(
+        admin
+            .request(Method::PUT, path)
+            .header("X-Partly-Confirm", "development/shared")
+            .header("X-Partly-Impact", text(&recreated["token"]))
+            .header("X-Partly-Version", audit["id"].to_string())
+            .json(&audit["details"]["before"])
+            .send()
+            .await?,
+        409,
+    )
+    .await?;
     Ok(())
 }
 
@@ -330,7 +377,7 @@ async fn invalid_assignment_and_audit_failure_roll_back() -> Result {
     let restored =
         admin.get("/api/environments/development/apps").await?["applications"][0].clone();
     assert_eq!(restored["name"], "Billing");
-    assert_eq!(restored["keys"][0]["secret"], app["keys"][0]["secret"]);
+    assert!(restored["keys"][0]["secret"].is_null());
     assert_eq!(
         admin.get("/api/environments/development/flags").await?,
         json!({})

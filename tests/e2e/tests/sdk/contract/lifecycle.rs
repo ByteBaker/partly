@@ -281,6 +281,7 @@ async fn saved_policy_precision_environment_and_restart_consistency() -> Result 
                 .header("Content-Type", "application/json")
                 .header("X-Partly-Confirm", format!("development/{flag}"))
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", impact["version"].to_string())
                 .body(body)
                 .send()
                 .await?,

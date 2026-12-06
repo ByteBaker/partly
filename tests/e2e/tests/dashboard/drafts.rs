@@ -284,12 +284,14 @@ async fn success_feedback_never_moves_existing_content() -> Result {
         page.get_by_role(Tab,named("Apps & Keys")).click(None).await?;
         create_key(page,"Worker").await?; create_key(page,"Other worker").await?;
         page.clock()?.install(None).await?;
-        for width in [1280,390,320] {
+        for (index, width) in [1280,390,320].into_iter().enumerate() {
             page.set_viewport_size(Viewport{width,height:900}).await?;
-            expect(page.locator(".key-row")).to_have_count(2).await?;
+            create_key(page, &format!("Fresh key {width}")).await?;
+            expect(page.locator(".key-row")).to_have_count(index + 3).await?;
             let selector = ".workspace-heading, .key-row, .key-row input, .key-row button, #apps-screen > .hint";
+            let row = page.locator(".key-row").last();
+            row.scroll_into_view_if_needed().await?;
             let before = geometry(page,selector).await?;
-            let row = page.locator(".key-row").first();
             row.get_by_role(Button,containing("Copy API Key ")).click(None).await?;
             expect(row.get_by_role(Status,None)).to_have_text("Copied").await?;
             assert_eq!(geometry(page,selector).await?,before);

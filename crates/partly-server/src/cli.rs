@@ -32,6 +32,13 @@ enum Command {
         #[arg(long, default_value = "./partly.db")]
         db: PathBuf,
     },
+    /// Snapshot a running or stopped database to a new owner-private file.
+    Backup {
+        #[arg(long, default_value = "./partly.db")]
+        db: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
         host: IpAddr,
@@ -53,9 +60,14 @@ enum Command {
 pub(crate) async fn run() {
     let cli = Cli::parse();
     logging::init(cli.log_level);
-    let reset = matches!(cli.command, Command::ResetPassword { .. });
-    let export = matches!(cli.command, Command::Openapi { .. });
+    let failure = match &cli.command {
+        Command::Backup { .. } => "Database backup failed",
+        Command::Openapi { .. } => "OpenAPI export failed",
+        Command::ResetPassword { .. } => "Password reset failed",
+        Command::Serve { .. } => "Partly could not start or serve requests",
+    };
     let result = match cli.command {
+        Command::Backup { db, output } => backup_database(db, output),
         Command::Openapi { output } => export_openapi(output),
         Command::ResetPassword { db } => reset_password(db),
         Command::Serve {
@@ -68,15 +80,58 @@ pub(crate) async fn run() {
         } => crate::server::serve(host, port, db, tls_cert, tls_key, hostname).await,
     };
     if let Err(error) = result {
-        if reset {
-            tracing::error!(target: "partly", error = ?error.to_string(), "Password reset failed");
-        } else if export {
-            tracing::error!(target: "partly", error = ?error.to_string(), "OpenAPI export failed");
-        } else {
-            tracing::error!(target: "partly", error = ?error.to_string(), "Partly could not start or serve requests");
-        }
+        tracing::error!(target: "partly", error = ?error.to_string(), "{failure}");
         std::process::exit(1);
     }
+}
+
+fn backup_database(db: PathBuf, output: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    use rusqlite::{Connection, OpenFlags};
+    use std::path::Path;
+
+    if output.try_exists()? {
+        return Err("Backup output already exists".into());
+    }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let db = db.canonicalize()?;
+    let name = output
+        .file_name()
+        .ok_or("Invalid backup path")?
+        .as_encoded_bytes()
+        .to_ascii_lowercase();
+    if [b"-wal".as_slice(), b"-shm", b"-journal", b".lock"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+    {
+        return Err("Backup output cannot be a database sidecar".into());
+    }
+    // Validation also creates a database lock; keep it and any interrupted snapshot private.
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".partly-backup-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if db.metadata()?.nlink() > 1 {
+            return Err("Databases with hard links are unsupported".into());
+        }
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let source = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let directory = builder.tempdir_in(parent)?;
+    let snapshot = tempfile::NamedTempFile::new_in(directory.path())?;
+    source.execute(
+        "VACUUM main INTO ?1",
+        [snapshot.path().to_str().ok_or("Invalid backup path")?],
+    )?;
+    Store::open(snapshot.path().to_owned()).map_err(|e| e.1)?;
+    snapshot.as_file().sync_all()?;
+    snapshot.persist_noclobber(&output)?;
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
 }
 
 fn export_openapi(output: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {

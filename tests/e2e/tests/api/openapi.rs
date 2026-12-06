@@ -31,6 +31,14 @@ impl Contract {
             definition.is_object(),
             "Undocumented response: {method} {path} {expected}"
         );
+        if definition["headers"].get("X-Partly-Version").is_some() {
+            assert!(
+                response.headers()["X-Partly-Version"]
+                    .to_str()?
+                    .parse::<i64>()?
+                    >= 0
+            );
+        }
         let media = response
             .headers()
             .get("content-type")
@@ -309,6 +317,7 @@ async fn exported_and_served_contract_matches_every_api_operation() -> Result {
                 .request(Method::PUT, &format!("{flags}/checkout"))
                 .header("X-Partly-Confirm", "development/checkout")
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", impact["version"].to_string())
                 .json(&changed)
                 .send()
                 .await?,
@@ -420,6 +429,7 @@ async fn exported_and_served_contract_matches_every_api_operation() -> Result {
                 .request(Method::DELETE, &format!("{flags}/checkout"))
                 .header("X-Partly-Confirm", "development/checkout")
                 .header("X-Partly-Impact", text(&impact["token"]))
+                .header("X-Partly-Version", impact["version"].to_string())
                 .send()
                 .await?,
             204,

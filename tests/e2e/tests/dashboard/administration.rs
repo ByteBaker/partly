@@ -47,7 +47,7 @@ async fn dashboard_setup_flags_keys_and_restart() -> Result {
         expect(copy.clone()).to_have_text("Copy").await?;
         let secret = js(page,"async () => window.partlyCopied ?? await navigator.clipboard.readText()").await?;
         let secret = text(&secret).to_owned();
-        assert!(secret.starts_with("pk_") && secret.len()==27 && secret[3..].chars().all(|c|c.is_ascii_alphanumeric()));
+        assert!(secret.starts_with("pk_") && secret.len()==67 && secret[3..].chars().all(|c|c.is_ascii_hexdigit()));
         let mask = format!("{}{}{}",&secret[..7],"•".repeat(12),&secret[secret.len()-4..]);
         expect(field.clone()).to_have_value(&mask).await?;
         page.get_by_role(Button,named("Reveal")).click(None).await?;
@@ -60,21 +60,20 @@ async fn dashboard_setup_flags_keys_and_restart() -> Result {
         page.get_by_role(Button,named("Save name for Checkout service")).click(None).await?;
         expect(page.get_by_label("Name for Checkout worker",true)).to_have_value("Checkout worker").await?;
         expect(page.locator(".key-row").get_by_role(Status,None)).to_have_text("Saved").await?;
+        page.set_viewport_size(Viewport{width:390,height:844}).await?;
+        assert_eq!(js(page,"document.documentElement.scrollWidth <= innerWidth").await?,true);
+        page.evaluate_expression("() => { navigator.clipboard.writeText = async () => { throw new DOMException('Clipboard blocked', 'NotAllowedError'); }; }").await?;
+        copy.click(None).await?;
+        expect(page.get_by_role(Alert,None)).to_contain_text("Could not copy").await?;
+        expect(field.clone()).to_have_attribute("type","text").await?;
         server.stop().await?; server.start().await?;
         page.reload(None).await?;
         sign_in(page,"admin",PASSWORD).await?;
         expect(page.get_by_label("Name for Checkout worker",true)).to_have_value("Checkout worker").await?;
         expect(field.clone()).to_have_attribute("type","text").await?;
         expect(field.clone()).to_have_value(&mask).await?;
-        copy.focus().await?; page.keyboard().press("Enter",None).await?;
-        expect(page.get_by_role(Status,None)).to_have_text("Copied").await?;
-        assert_eq!(js(page,"async () => window.partlyCopied ?? await navigator.clipboard.readText()").await?,secret);
-        page.set_viewport_size(Viewport{width:390,height:844}).await?;
-        assert_eq!(js(page,"document.documentElement.scrollWidth <= innerWidth").await?,true);
-        page.evaluate_expression("() => { navigator.clipboard.writeText = async () => { throw new DOMException('Clipboard blocked', 'NotAllowedError'); }; }").await?;
-        copy.click(None).await?;
-        expect(page.get_by_role(Alert,None)).to_contain_text("Could not copy").await?;
-        expect(field).to_have_attribute("type","text").await?;
+        expect(copy.clone()).to_have_count(0).await?;
+        expect(page.get_by_role(Button,named("Reveal"))).to_have_count(0).await?;
         // Let the clipboard error's layout and any queued scroll settle before the next action.
         js(page,"async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }").await?;
         // Locator.click scrolls an already-visible sticky control in some browser drivers.

@@ -56,14 +56,12 @@ CREATE TABLE application_flags (
 CREATE TABLE sdk_keys (
     id TEXT PRIMARY KEY,
     application_id TEXT NOT NULL REFERENCES applications(id),
-    secret TEXT UNIQUE,
-    secret_hash TEXT NOT NULL UNIQUE,
+    key_hash TEXT NOT NULL UNIQUE,
     masked_secret TEXT NOT NULL,
     name TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     revoked_at TEXT,
-    UNIQUE (id, application_id),
-    CHECK ((revoked_at IS NULL AND secret IS NOT NULL) OR (revoked_at IS NOT NULL AND secret IS NULL))
+    UNIQUE (id, application_id)
 );
 CREATE TABLE flag_usage (
     api_key_id TEXT NOT NULL,
@@ -90,3 +88,4 @@ CREATE TABLE audits (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX audits_environment ON audits(environment, id);
+CREATE INDEX audits_flag_version ON audits(environment, item_id, id) WHERE item_type = 'flag';

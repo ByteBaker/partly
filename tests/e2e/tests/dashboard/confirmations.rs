@@ -4,6 +4,70 @@
 use super::*;
 
 #[tokio::test]
+async fn stale_editor_cannot_overwrite_or_delete_a_newer_flag() -> Result {
+    let (server, admin) = fixture().await?;
+    admin
+        .flag(
+            "development",
+            "checkout",
+            json!({"mode":"percentage","percentage":50}),
+        )
+        .await?;
+    run("stale-editor", async |ui| {
+        let page = &ui.page;
+        login(page, &server, "flags", "development").await?;
+        let field = page.get_by_label("Percentage for checkout", true);
+        field.fill("75", None).await?;
+        admin
+            .flag(
+                "development",
+                "checkout",
+                json!({"mode":"percentage","percentage":25}),
+            )
+            .await?;
+        for action in ["Save checkout", "Delete checkout"] {
+            page.get_by_role(Button, named(action)).click(None).await?;
+            expect(page.get_by_role(Alert, None))
+                .to_contain_text("changed since you loaded it")
+                .await?;
+            expect(field.clone()).to_have_value("75").await?;
+            expect(page.locator("#confirm-flag-dialog"))
+                .to_be_hidden()
+                .await?;
+            assert_eq!(
+                admin.get("/api/environments/development/flags").await?["checkout"]["percentage"],
+                25
+            );
+        }
+        page.get_by_role(Tab, named("Audits")).click(None).await?;
+        page.get_by_role(Button, named("Discard changes"))
+            .click(None)
+            .await?;
+        expect_page(page)
+            .to_have_url(&format!("{}/environments/development/audits", server.url))
+            .await?;
+        page.get_by_role(Tab, named("Feature flags"))
+            .click(None)
+            .await?;
+        expect(field.clone()).to_have_value("25").await?;
+        field.fill("75", None).await?;
+        page.get_by_role(Button, named("Save checkout"))
+            .click(None)
+            .await?;
+        confirm_flag(page, "checkout").await?;
+        expect(page.get_by_role(Status, None))
+            .to_have_text("Saved")
+            .await?;
+        assert_eq!(
+            admin.get("/api/environments/development/flags").await?["checkout"]["percentage"],
+            75
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn concurrent_flag_confirmations_preserve_drafts_and_release_after_cancel() -> Result {
     let (server, admin) = fixture().await?;
     for key in ["checkout", "search"] {

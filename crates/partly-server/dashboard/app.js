@@ -16,6 +16,9 @@ let canEdit = false;
 let canManage = false;
 let unloading = false;
 let modalEditor;
+let restoringFlag;
+let refreshAudits;
+const responseVersions = new WeakMap();
 let nextId = 0;
 let docsSource = '';
 const docsExamples = {
@@ -77,7 +80,10 @@ async function api(path, method = 'GET', body, headers = {}) {
       : 'Your session has ended. Save a copy of your edits, then reload to sign in.';
     throw new Error(message || `Request failed (${response.status})`);
   }
-  return response.status === 204 ? undefined : response.json();
+  if (response.status === 204) return;
+  const result = await response.json();
+  if (response.headers.has('X-Partly-Version')) responseVersions.set(result, response.headers.get('X-Partly-Version'));
+  return result;
 }
 async function action(trigger, operation, errorArea) {
   closeDropdown();
@@ -350,7 +356,7 @@ function usageDetails(key) {
   table.append(head, body); details.append(table);
   return details;
 }
-function flagRow(key, flag) {
+function flagRow(key, flag, version = responseVersions.get(flag)) {
   const form = node('form', '', 'flag-row'); form.dataset.key = key;
   const heading = node('div', '', 'flag-heading'); const identity = node('div', '', 'flag-identity');
   const indicator = node('span', 'Unsaved', 'draft-indicator');
@@ -360,7 +366,7 @@ function flagRow(key, flag) {
   const save = node('button', 'Save'); save.type = 'submit'; save.setAttribute('aria-label', `Save ${key}`);
   const remove = button('Delete', 'quiet danger', () => {
     action(remove, async () => {
-      const confirmation = await confirmFlag(key, true);
+      const confirmation = await confirmFlag(key, true, version);
       if (!confirmation) return;
       await api(`/environments/${environment}/flags/${key}`, 'DELETE', undefined, confirmation); flagUsage.delete(key); untrack(form); form.remove(); updateFlagCount(); showNotice('Deleted', $('flags'));
     });
@@ -376,7 +382,7 @@ function flagRow(key, flag) {
     event.preventDefault();
     action(save, async () => {
       const draft = editor.value();
-      const confirmation = await confirmFlag(key, false);
+      const confirmation = await confirmFlag(key, false, version);
       if (!confirmation) return;
       const saved = await api(`/environments/${environment}/flags/${key}`, 'PUT', draft, confirmation);
       const replacement = flagRow(saved.key, saved);
@@ -391,17 +397,18 @@ function flagRow(key, flag) {
   });
   return form;
 }
-async function confirmFlag(key, deleting) {
+async function confirmFlag(key, deleting, version) {
   if (flagConfirmationPending) throw new Error('Finish the current flag confirmation before starting another.');
   flagConfirmationPending = true;
   try {
-    return await confirmFlagImpact(key, deleting);
+    return await confirmFlagImpact(key, deleting, version);
   } finally {
     flagConfirmationPending = false;
   }
 }
-async function confirmFlagImpact(key, deleting) {
+async function confirmFlagImpact(key, deleting, version) {
   const impact = await api(`/environments/${environment}/flags/${key}/impact`);
+  if (version === undefined || Number(impact.version) > Number(version)) throw new Error('This flag changed since you loaded it. Keep a copy of your draft and reload to review the current settings.');
   const expected = `${environment}/${key}`;
   const dialog = $('confirm-flag-dialog');
   $('confirm-flag-title').textContent = deleting ? `Delete ${key}?` : `Update ${key}?`;
@@ -418,7 +425,7 @@ async function confirmFlagImpact(key, deleting) {
   return new Promise(resolve => {
     const finish = confirmed => {
       dialog.close(); field.oninput = null; $('confirm-flag-form').onsubmit = null; dialog.oncancel = null; $('cancel-flag-confirmation').onclick = null;
-      resolve(confirmed ? { 'X-Partly-Confirm': expected, 'X-Partly-Impact': impact.token } : null);
+      resolve(confirmed ? { 'X-Partly-Confirm': expected, 'X-Partly-Impact': impact.token, 'X-Partly-Version': String(version) } : null);
     };
     $('confirm-flag-form').onsubmit = event => { event.preventDefault(); if (field.value === expected) finish(true); };
     $('cancel-flag-confirmation').onclick = () => finish(false);
@@ -496,7 +503,11 @@ function addKey(key, application) {
     });
   });
   const error = node('p', '', 'notice error item-error'); error.hidden = true; error.setAttribute('role', 'alert');
-  controls.append(secretLabel, copy, reveal, revoke); row.append(rename, controls, metadata, error);
+  controls.append(secretLabel);
+  if (secret) controls.append(copy, reveal);
+  controls.append(revoke); row.append(rename, controls);
+  if (secret) row.append(node('p', 'Copy this key now. It cannot be revealed again after you leave this page.', 'small muted'));
+  row.append(metadata, error);
   return row;
 }
 
@@ -690,6 +701,24 @@ function auditChange(entry) {
   return change;
 }
 
+async function restoreFlag(entry) {
+  const impact = await api(`/environments/${environment}/flags/${entry.item_name}/impact`);
+  if (impact.version !== entry.id) throw new Error('Only the latest change to an existing flag can be restored. Reload the audit history.');
+  const types = await api(`/environments/${environment}/types`);
+  if ($('flag-dialog').open) return;
+  resultTypes = types;
+  const before = entry.details.before;
+  if (before.mode === 'typed' && !['string', 'integer', 'float'].includes(before.result_type) && !Object.hasOwn(resultTypes, before.result_type)) throw new Error('The previous result type no longer exists. Review the current flag settings.');
+  $('new-flag').reset(); $('flag-dialog-error').hidden = true;
+  restoringFlag = { key: entry.item_name, version: entry.id };
+  $('flag-key').value = entry.item_name; $('flag-key').readOnly = true;
+  $('flag-dialog-title').textContent = 'Restore previous settings';
+  $('flag-dialog-context').textContent = `Review ${environment}/${entry.item_name}. Saving records a new change; application assignments stay the same.`;
+  $('new-flag').querySelector('button[type=submit]').textContent = 'Review changes';
+  modalEditor = createFlagEditor(before, entry.item_name); $('new-flag-editor').replaceChildren(modalEditor.area);
+  track($('new-flag'), () => modalEditor.read()); $('flag-dialog').showModal(); $('cancel-flag').focus();
+}
+
 async function setupAudits() {
   const { applications } = await api(`/environments/${environment}/apps`);
   const actionFilter = createDropdown([['', 'All actions'], ...['created', 'updated', 'deleted', 'renamed', 'revoked'].map(value => [value, value[0].toUpperCase() + value.slice(1)])], '', 'action');
@@ -715,10 +744,15 @@ async function setupAudits() {
         const time = node('time', new Date(entry.created_at).toLocaleString()); time.dateTime = entry.created_at;
         const item = node('span', '', 'audit-item'); item.append(node('span', { type: 'Type', flag: 'Flag', app: 'App', api_key: 'API Key', user: 'User' }[entry.item_type], 'type-pill'), node('span', entry.item_name));
         const actor = node('span', '', 'audit-actor'); actor.append(node('span', 'by ', 'audit-by'), node('span', entry.actor));
-        const action = node('span', entry.action[0].toUpperCase() + entry.action.slice(1), 'audit-action'); action.dataset.action = entry.action;
-        summary.append(item, action, actor, time);
+        const actionBadge = node('span', entry.action[0].toUpperCase() + entry.action.slice(1), 'audit-action'); actionBadge.dataset.action = entry.action;
+        summary.append(item, actionBadge, actor, time);
         const detail = node('div', '', 'audit-detail');
         detail.append(auditChange(entry));
+        if (canEdit && entry.item_type === 'flag' && entry.action === 'updated') {
+          const error = node('p', '', 'notice error item-error'); error.hidden = true; error.setAttribute('role', 'alert');
+          const restore = button('Restore previous settings', '', () => action(restore, () => restoreFlag(entry), error));
+          detail.append(restore, error);
+        }
         if (entry.item_type === 'user' && entry.action === 'updated' && entry.details.password_changed) detail.append(node('p', 'Password reset', 'audit-context'));
         if (entry.item_type === 'api_key') detail.append(node('p', `Application: ${applications.find(app => app.id === entry.details.application_id)?.name || entry.details.application_id}`, 'audit-context'));
         if (entry.details.applications) detail.append(node('p', entry.details.applications.length ? `Affected applications: ${entry.details.applications.map(app => app.name).join(', ')}` : 'No applications used this flag.', 'audit-context'));
@@ -729,6 +763,7 @@ async function setupAudits() {
     } finally { actionFilter.disabled = false; appFilter.disabled = false; }
   }
   const refresh = () => action($('more-audits'), () => load(true));
+  refreshAudits = () => load(true);
   actionFilter.addEventListener('change', refresh); appFilter.addEventListener('change', refresh);
   $('more-audits').addEventListener('click', () => action($('more-audits'), () => load(false)));
   await load(true);
@@ -741,6 +776,8 @@ async function closeFlag() {
 }
 $('create-flag').addEventListener('click', () => {
   $('new-flag').reset(); $('flag-dialog-error').hidden = true;
+  restoringFlag = null; $('flag-key').readOnly = false; $('flag-dialog-title').textContent = 'Create a flag';
+  $('new-flag').querySelector('button[type=submit]').textContent = 'Create flag';
   modalEditor = createFlagEditor({ mode: 'disabled' }, 'new flag', true); $('new-flag-editor').replaceChildren(modalEditor.area);
   $('flag-dialog-context').textContent = `Create flag in ${environment}.`;
   track($('new-flag'), () => ({ key: $('flag-key').value, ...modalEditor.read() })); $('flag-dialog').showModal(); $('flag-key').focus();
@@ -749,6 +786,13 @@ $('close-flag').addEventListener('click', closeFlag); $('cancel-flag').addEventL
 $('flag-dialog').addEventListener('cancel', event => { event.preventDefault(); closeFlag(); });
 $('new-flag').addEventListener('submit', event => {
   event.preventDefault(); action(event.submitter, async () => {
+    if (restoringFlag) {
+      const confirmation = await confirmFlag(restoringFlag.key, false, restoringFlag.version);
+      if (!confirmation) return;
+      await api(`/environments/${environment}/flags/${restoringFlag.key}`, 'PUT', modalEditor.value(), confirmation);
+      untrack($('new-flag')); $('flag-dialog').close(); restoringFlag = null;
+      await refreshAudits(); showNotice('Restored', $('audits').querySelector('summary')); return;
+    }
     const saved = await api(`/environments/${environment}/flags`, 'POST', { key: $('flag-key').value, ...modalEditor.value() });
     const row = flagRow(saved.key, saved);
     $('flags').querySelector('.empty')?.remove(); $('flags').append(row); updateFlagCount();
@@ -924,7 +968,7 @@ async function boot() {
     }
     for (const [key, flag] of Object.entries(flags)) {
       if (flag.mode === 'typed' && !['string', 'integer', 'float'].includes(flag.result_type) && !Object.hasOwn(resultTypes, flag.result_type)) throw new Error('The flag list changed while loading. Reload to fetch its types.');
-      $('flags').append(flagRow(key, flag));
+      $('flags').append(flagRow(key, flag, responseVersions.get(flags)));
     } updateFlagCount();
   } else if (currentScreen === 'types') {
     await setupTypes();
