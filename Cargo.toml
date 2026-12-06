@@ -4,6 +4,7 @@
 [workspace]
 members = [
     "crates/partly-server",
+    "crates/partly-playground",
     "crates/partly-ffi",
     "sdk/python",
     "sdk/rust",

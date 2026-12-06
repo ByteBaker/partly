@@ -4,5 +4,7 @@
 mod api;
 #[cfg(feature = "browser")]
 mod dashboard;
+#[cfg(feature = "playground")]
+mod playground;
 mod sdk;
 mod support;

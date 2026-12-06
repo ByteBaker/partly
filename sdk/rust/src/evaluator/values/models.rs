@@ -21,6 +21,7 @@ pub enum TypeDefinition {
     },
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Resolution {
     pub value: Value,

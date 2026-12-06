@@ -1,8 +1,10 @@
 // Copyright 2026 ByteBaker
 // SPDX-License-Identifier: Apache-2.0
 
+mod app_policy;
 mod applications;
 mod audits;
+pub(crate) mod config;
 mod database;
 mod flags;
 mod keys;
@@ -13,6 +15,7 @@ mod types;
 mod usage;
 mod users;
 
+pub(crate) use app_policy::{PolicyReads, key_digest};
 pub(crate) use models::{
     AppReference, Application, AuditEntry, FlagUsage, Role, SdkKey, UsageInput, User, UserInput,
 };
@@ -26,11 +29,14 @@ use std::{
     time::Instant,
 };
 
+pub(crate) const MAX_FLAG_WRITE_BYTES: usize = 16 * 1024;
+
 pub struct Store {
     path: PathBuf,
     connection: Option<Connection>,
     sessions: HashMap<String, (i64, Instant)>,
     lock: Option<File>,
+    pub(crate) policy_reads: PolicyReads,
     policies: RefCell<BTreeMap<String, partly::evaluator::Policy>>,
 }
 

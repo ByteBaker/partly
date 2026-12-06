@@ -13,11 +13,22 @@ use tokio::{
 #[tokio::test]
 async fn malformed_chunked_body_is_not_reported_as_oversized() -> Result {
     let (server, _admin) = fixture().await?;
-    let mut socket = TcpStream::connect(("127.0.0.1", server.port)).await?;
-    socket.write_all(format!("POST /api/login HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Partly-Request: dashboard\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nnot-hex\r\n", server.port).as_bytes()).await?;
-    let mut response = String::new();
-    tokio::time::timeout(Duration::from_secs(3), socket.read_to_string(&mut response)).await??;
-    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    for target in ["POST /api/login", "GET /api/policy"] {
+        for (chunk, expected) in [
+            ("not-hex".to_owned(), "400"),
+            (format!("4001\r\n{}\r\n0\r\n\r\n", "x".repeat(16385)), "413"),
+        ] {
+            let mut socket = TcpStream::connect(("127.0.0.1", server.port)).await?;
+            socket.write_all(format!("{target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Partly-Request: dashboard\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}\r\n", server.port).as_bytes()).await?;
+            let mut response = String::new();
+            tokio::time::timeout(Duration::from_secs(3), socket.read_to_string(&mut response))
+                .await??;
+            assert!(
+                response.starts_with(&format!("HTTP/1.1 {expected}")),
+                "{response}"
+            );
+        }
+    }
     Ok(())
 }
 

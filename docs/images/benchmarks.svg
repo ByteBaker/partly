@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="432" viewBox="0 0 1040 432" role="img" aria-labelledby="title description">
+<title id="title">Partly, Flipt and GO Feature Flag: measured performance</title>
+<desc id="description">Partly: 16.39 MiB idle RSS, 0.538 microseconds per local Python lookup, 94,916 full policy reads per second at 96 readers. Bars start at zero; smaller memory and evaluation time are better. See docs/benchmarks.md for all workloads, methods and limitations.</desc>
+<style>text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}</style>
+<rect x="0" y="0" width="1040.00" height="432" fill="#fff" stroke="none"/>
+<text x="24" y="42" font-size="26" fill="#17243b" font-weight="650" text-anchor="start">Measured performance</text>
+<text x="1016" y="42" font-size="15" fill="#526176" font-weight="400" text-anchor="end">Source build · 2026-12-06</text>
+<rect x="24" y="74" width="320.00" height="280" fill="#fff" stroke="#dbe2ec"/>
+<text x="48" y="105" font-size="20" fill="#17243b" font-weight="600" text-anchor="start">Idle server memory</text>
+<text x="48" y="129" font-size="14" fill="#526176" font-weight="400" text-anchor="start">100 flags · lower is better</text>
+<text x="48" y="186" font-size="52" fill="#285de0" font-weight="700" text-anchor="start">16.4 MiB</text>
+<text x="48" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="start">Partly</text>
+<text x="320" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="end">16.4</text>
+<rect x="48" y="232" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="48" y="232" width="68.15" height="6" fill="#285de0" stroke="none"/>
+<text x="48" y="265" font-size="15" fill="#526176" font-weight="400" text-anchor="start">Flipt</text>
+<text x="320" y="265" font-size="15" fill="#526176" font-weight="600" text-anchor="end">65.4</text>
+<rect x="48" y="274" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="48" y="274" width="272.00" height="6" fill="#a6b2c4" stroke="none"/>
+<text x="48" y="307" font-size="15" fill="#526176" font-weight="400" text-anchor="start">GO Feature Flag</text>
+<text x="320" y="307" font-size="15" fill="#526176" font-weight="600" text-anchor="end">62.2</text>
+<rect x="48" y="316" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="48" y="316" width="258.82" height="6" fill="#a6b2c4" stroke="none"/>
+<rect x="360" y="74" width="320.00" height="280" fill="#fff" stroke="#dbe2ec"/>
+<text x="384" y="105" font-size="20" fill="#17243b" font-weight="600" text-anchor="start">Local Python evaluation</text>
+<text x="384" y="129" font-size="14" fill="#526176" font-weight="400" text-anchor="start">µs per call · lower is better</text>
+<text x="384" y="186" font-size="52" fill="#285de0" font-weight="700" text-anchor="start">0.54 µs</text>
+<text x="384" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="start">Partly</text>
+<text x="656" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="end">0.54</text>
+<rect x="384" y="232" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="384" y="232" width="1.91" height="6" fill="#285de0" stroke="none"/>
+<text x="384" y="265" font-size="15" fill="#526176" font-weight="400" text-anchor="start">Flipt</text>
+<text x="656" y="265" font-size="15" fill="#526176" font-weight="600" text-anchor="end">4.83</text>
+<rect x="384" y="274" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="384" y="274" width="17.17" height="6" fill="#a6b2c4" stroke="none"/>
+<text x="384" y="307" font-size="15" fill="#526176" font-weight="400" text-anchor="start">GO Feature Flag</text>
+<text x="656" y="307" font-size="15" fill="#526176" font-weight="600" text-anchor="end">76.56</text>
+<rect x="384" y="316" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="384" y="316" width="272.00" height="6" fill="#a6b2c4" stroke="none"/>
+<rect x="696" y="74" width="320.00" height="280" fill="#fff" stroke="#dbe2ec"/>
+<text x="720" y="105" font-size="20" fill="#17243b" font-weight="600" text-anchor="start">Full policy reads</text>
+<text x="720" y="129" font-size="14" fill="#526176" font-weight="400" text-anchor="start">96 readers · higher is better</text>
+<text x="720" y="186" font-size="52" fill="#285de0" font-weight="700" text-anchor="start">94.9k/s</text>
+<text x="720" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="start">Partly</text>
+<text x="992" y="223" font-size="15" fill="#285de0" font-weight="600" text-anchor="end">94,916</text>
+<rect x="720" y="232" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="720" y="232" width="272.00" height="6" fill="#285de0" stroke="none"/>
+<text x="720" y="265" font-size="15" fill="#526176" font-weight="400" text-anchor="start">Flipt</text>
+<text x="992" y="265" font-size="15" fill="#526176" font-weight="600" text-anchor="end">15,275</text>
+<rect x="720" y="274" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="720" y="274" width="43.77" height="6" fill="#a6b2c4" stroke="none"/>
+<text x="720" y="307" font-size="15" fill="#526176" font-weight="400" text-anchor="start">GO Feature Flag</text>
+<text x="992" y="307" font-size="15" fill="#526176" font-weight="600" text-anchor="end">35,755</text>
+<rect x="720" y="316" width="272.00" height="6" fill="#f0f3f8" stroke="none"/>
+<rect x="720" y="316" width="102.46" height="6" fill="#a6b2c4" stroke="none"/>
+<text x="24" y="385" font-size="15" fill="#526176" font-weight="400" text-anchor="start">HTTP: 100 Boolean flags, loopback. Python: 10 flags, server stopped.</text>
+<text x="24" y="409" font-size="14" fill="#526176" font-weight="400" text-anchor="start">Python APIs: native Partly / Flipt; GO Feature Flag uses OpenFeature. Same host for all tools.</text>
+</svg>

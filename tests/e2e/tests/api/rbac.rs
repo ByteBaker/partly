@@ -21,7 +21,13 @@ async fn environment_permissions_are_enforced_on_every_api() -> Result {
         let access = client.get("/api/environments").await?;
         assert_eq!(access["environments"], json!(["development"]));
         assert_eq!(access["user"]["username"], role);
-        for resource in ["flags", "apps", "audits", "flags/new_checkout/impact"] {
+        for resource in [
+            "flags",
+            "apps",
+            "audits",
+            "flags/new_checkout/impact",
+            "config",
+        ] {
             client.get(&format!("{path}/{resource}")).await?;
             status(
                 client
@@ -35,6 +41,28 @@ async fn environment_permissions_are_enforced_on_every_api() -> Result {
             )
             .await?;
         }
+        let config = client.get(&format!("{path}/config")).await?;
+        let preview = client
+            .post(
+                &format!("{path}/config/preview"),
+                config.clone(),
+                if role == "manager" { 200 } else { 403 },
+            )
+            .await?;
+        let body = json!({"config":config,"token":preview["token"],"confirmations":[]});
+        client
+            .post(
+                &format!("{path}/config/import"),
+                body.clone(),
+                if role == "manager" { 200 } else { 403 },
+            )
+            .await?;
+        client
+            .post("/api/environments/production/config/preview", config, 403)
+            .await?;
+        client
+            .post("/api/environments/production/config/import", body, 403)
+            .await?;
         let response = client.get(&format!("{path}/apps")).await?;
         assert!(!response.to_string().contains(text(&prod["secret"])));
         assert!(!response.to_string().contains(text(&key["secret"])));

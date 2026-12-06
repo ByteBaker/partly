@@ -89,6 +89,39 @@ Fixed vectors:
 
 Percentages describe hash buckets, not exact user counts. Small samples may differ. No user list is stored.
 
+## Explain an evaluation
+
+To try examples without installing the server, use the [standalone simulator](../crates/partly-playground/README.md). It runs this same evaluator in your browser.
+
+Native clients expose `explain` (`Explain` in Go). This is a Partly SDK enhancement,
+separate from the standard OpenFeature getters. It uses the accepted local policy,
+returns the normal typed result, and does not report usage or make a network call.
+
+The report contains `result` (value, kind, variant, and optional named type) and
+`rollout`. Percentage results show the bucket and threshold. Custom rules show each
+group and condition, including whether it matched. A condition's `expected` field
+is its configured operand as JSON text, so large integers retain their exact digits.
+Actual context values are omitted. Invalid context, unknown flags, missing policies,
+and revoked keys produce the normal SDK errors.
+
+In the dashboard, choose **Try context** on a flag. Enter a flat JSON object and
+choose **Evaluate**. Clean flags use the saved definition; edited flags use the
+current draft. The simulator sends this sample to the control plane and uses the
+same Rust evaluator. It does not save context, change flags, or add usage/audit
+records. Normal SDK evaluation stays local to the application.
+
+![Trying sample context against a typed checkout flag](images/simulator.png)
+
+The authenticated simulator endpoint is `POST /api/environments/{env}/simulate`:
+
+```json
+{"key":"new_checkout","context":{"id":"user-123"}}
+```
+
+Include `flag` to test a draft definition. Named types come from the current
+environment. Viewer access is enough; the request is limited to 32 KiB. See the
+[HTTP contract](openapi.json) for request and explanation schemas.
+
 ```sh
 cargo test --locked -p partly-rust --no-default-features --lib
 ```

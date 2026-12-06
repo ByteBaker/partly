@@ -8,7 +8,7 @@ Download the `.tgz` for your platform from [GitHub Releases](https://github.com/
 
 The Linux archive requires glibc 2.34 or newer. It does not run on Alpine.
 
-The next release workflow also tests one npm tarball that contains native addons for all candidate platforms. See the [Node installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
+The release workflow also tests one npm tarball containing native addons for all candidate platforms. See the [Node installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
 
 ## Build from source
 
@@ -44,6 +44,10 @@ HTTPS verifies certificates and hostnames using Node's bundled public roots. `ca
 Context must be a flat object of strings, finite numbers, and booleans. Integer context values must be safe JavaScript integers (±9,007,199,254,740,991). BigInt, null, nested objects, and arrays are rejected. Policy numbers retain their original precision in Rust. See [shared rules](https://github.com/ByteBaker/partly/blob/main/docs/evaluation.md).
 
 Ordinary failed refreshes keep the policy and ETag. Local evaluation still works after close, but network calls then fail. Initialization can be retried after a failure.
+
+## Explain a flag decision
+
+Call `client.explain("checkout", { id: "user-123" })` on the initialized native client. This Partly diagnostic evaluates the same policy locally without recording usage. Read `result` and `rollout` on the returned explanation. The result contains the value, type and variant. Percentage rollouts show the bucket and threshold. Custom rules show which groups and conditions matched, in dashboard order. Each condition includes its configured operand as exact JSON text. Input context values stay private. Unknown flags, unavailable policies and invalid context produce the usual SDK errors.
 
 ## Start during an outage
 

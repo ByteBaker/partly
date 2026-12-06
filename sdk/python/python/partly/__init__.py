@@ -22,9 +22,10 @@ from .client import (
     PolicyNotReadyError,
     RefreshError,
 )
+from .values import Explanation
 
 __all__ = [
-    "ResultTypeError", "NamedTypeError", "Client", "ClientBuilder", "Decision", "PartlyError", "AuthenticationError",
+    "Explanation", "ResultTypeError", "NamedTypeError", "Client", "ClientBuilder", "Decision", "PartlyError", "AuthenticationError",
     "ClientClosedError", "ContextTypeError", "FlagNotFoundError", "InvalidContextError",
     "InvalidPolicyError", "PolicyNotReadyError", "RefreshError", "KeyRevokedError",
 ]

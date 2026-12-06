@@ -1,18 +1,23 @@
 // Copyright 2026 ByteBaker
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{ApiError, auth, store::Store};
+use crate::{
+    ApiError, auth,
+    store::{PolicyReads, Store},
+};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub(crate) struct App {
     store: Arc<Mutex<Store>>,
+    pub(crate) policy_reads: PolicyReads,
     pub(crate) auth: Arc<auth::Auth>,
 }
 
 impl App {
     pub(crate) fn new(store: Store) -> Self {
         Self {
+            policy_reads: store.policy_reads.clone(),
             store: Arc::new(Mutex::new(store)),
             auth: Arc::new(auth::Auth::new()),
         }

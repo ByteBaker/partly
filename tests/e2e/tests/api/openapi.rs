@@ -158,6 +158,54 @@ async fn exported_and_served_contract_matches_every_api_operation() -> Result {
         )
         .await?;
 
+    let config_path = "/api/environments/development/config";
+    let template = "/api/environments/{env}/config";
+    let config = contract
+        .check(
+            "get",
+            template,
+            admin.request(Method::GET, config_path).send().await?,
+            200,
+        )
+        .await?;
+    let preview = contract
+        .check(
+            "post",
+            &format!("{template}/preview"),
+            admin
+                .request(Method::POST, &format!("{config_path}/preview"))
+                .json(&config)
+                .send()
+                .await?,
+            200,
+        )
+        .await?;
+    contract
+        .check(
+            "post",
+            &format!("{template}/import"),
+            admin
+                .request(Method::POST, &format!("{config_path}/import"))
+                .json(&json!({"config":config,"token":preview["token"],"confirmations":[]}))
+                .send()
+                .await?,
+            200,
+        )
+        .await?;
+
+    contract
+        .check(
+            "post",
+            "/api/environments/{env}/simulate",
+            admin
+                .request(Method::POST, "/api/environments/development/simulate")
+                .json(&json!({"key":"draft","flag":{"mode":"enabled"},"context":{}}))
+                .send()
+                .await?,
+            200,
+        )
+        .await?;
+
     let user_input = json!({"username":"viewer", "password":PASSWORD, "is_admin":false, "enabled":true, "permissions":{"development":"viewer"}});
     let user = contract
         .check(

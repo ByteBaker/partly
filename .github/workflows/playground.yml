@@ -1,0 +1,77 @@
+# Copyright 2026 ByteBaker
+# SPDX-License-Identifier: Apache-2.0
+
+name: Public simulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the tested simulator to GitHub Pages
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.100.0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    if: github.repository == 'ByteBaker/partly' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/verify.yml
+
+  build:
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: playground
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .cache/playground-tools
+          key: wasm-bindgen-0.2.129-${{ runner.os }}-${{ runner.arch }}-rust-1.100.0
+      - name: Build the standalone simulator
+        run: |
+          task playground:setup
+          task playground:build
+          cargo test --locked -p partly-playground
+      - name: Install browser test dependencies
+        run: task browsers -- --with-deps chromium firefox webkit
+      - name: Test the published files in all three browsers
+        env:
+          PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD: "1"
+        run: |
+          for browser in chromium firefox webkit; do
+            PARTLY_BROWSER="$browser" cargo test --locked -p partly-e2e --features playground --test e2e playground:: -- --test-threads=1
+          done
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: .cache/playground-dist
+
+  deploy:
+    if: inputs.deploy && github.repository == 'ByteBaker/partly' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy the tested artifact
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

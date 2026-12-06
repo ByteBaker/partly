@@ -242,7 +242,7 @@ async fn live_backup_restores_committed_flags_keys_and_admin() -> Result {
         restored
             .database()?
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-        1
+        0
     );
     Ok(())
 }
@@ -277,7 +277,7 @@ async fn legacy_plaintext_schema_is_preserved_and_cannot_be_backed_up_as_current
 async fn future_database_version_is_preserved() -> Result {
     let (mut server, _) = fixture().await?;
     server.stop().await?;
-    server.database()?.pragma_update(None, "user_version", 2)?;
+    server.database()?.pragma_update(None, "user_version", 1)?;
     let original = fs::read(&server.db)?;
     assert!(
         server

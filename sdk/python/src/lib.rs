@@ -137,6 +137,18 @@ fn context_values(key: &str, context: &Bound<'_, PyAny>) -> PyResult<Context> {
         .collect()
 }
 
+impl Snapshot {
+    fn context(&self, py: Python<'_>, key: &str, context: &Bound<'_, PyAny>) -> PyResult<Context> {
+        if !self.policy.flags.contains_key(key) {
+            return Err(evaluation_error(
+                py,
+                EvaluationError::FlagNotFound(key.into()),
+            ));
+        }
+        context_values(key, context)
+    }
+}
+
 #[pymethods]
 impl Snapshot {
     fn contains_flag(&self, key: &str) -> bool {
@@ -175,13 +187,7 @@ impl Snapshot {
         kind: &str,
         expected_type: Option<&str>,
     ) -> PyResult<String> {
-        if !self.policy.flags.contains_key(key) {
-            return Err(evaluation_error(
-                py,
-                EvaluationError::FlagNotFound(key.into()),
-            ));
-        }
-        let context = context_values(key, context)?;
+        let context = self.context(py, key, context)?;
         let value = self
             .policy
             .resolve(key, &context, kind, expected_type)
@@ -190,14 +196,18 @@ impl Snapshot {
             .map_err(|_| PartlyError::new_err("Cannot encode evaluated value"))
     }
 
+    fn explain(&self, py: Python<'_>, key: &str, context: &Bound<'_, PyAny>) -> PyResult<String> {
+        let context = self.context(py, key, context)?;
+        let explanation = self
+            .policy
+            .explain(key, &context)
+            .map_err(|error| evaluation_error(py, error))?;
+        serde_json::to_string(&explanation)
+            .map_err(|_| PartlyError::new_err("Cannot encode explanation"))
+    }
+
     fn evaluate(&self, py: Python<'_>, key: &str, context: &Bound<'_, PyAny>) -> PyResult<bool> {
-        if !self.policy.flags.contains_key(key) {
-            return Err(evaluation_error(
-                py,
-                EvaluationError::FlagNotFound(key.into()),
-            ));
-        }
-        let context = context_values(key, context)?;
+        let context = self.context(py, key, context)?;
         self.policy
             .evaluate(key, &context)
             .map(|decision| decision == Decision::Enabled)

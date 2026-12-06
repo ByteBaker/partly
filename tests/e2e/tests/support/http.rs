@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -37,6 +38,11 @@ pub struct HttpStub {
 
 impl HttpStub {
     pub async fn new(reply: Reply) -> Result<Self> {
+        Self::with_routes(reply, BTreeMap::new()).await
+    }
+
+    pub async fn with_routes(reply: Reply, routes: BTreeMap<String, Reply>) -> Result<Self> {
+        let routes = Arc::new(routes);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}", listener.local_addr()?);
         let reply = Arc::new(Mutex::new(reply));
@@ -50,6 +56,7 @@ impl HttpStub {
                     accepted = listener.accept() => {
                         let Ok((mut stream, _)) = accepted else { break };
                         let response = response.clone();
+                        let routes = routes.clone();
                         let seen = seen.clone();
                         connections.spawn(async move {
                             let mut bytes = vec![];
@@ -66,8 +73,8 @@ impl HttpStub {
                                 let (name, value) = line.split_once(':')?;
                                 name.eq_ignore_ascii_case("if-none-match").then(|| value.trim().to_owned())
                             });
+                            let reply = routes.get(&path).cloned().unwrap_or_else(|| response.lock().unwrap().clone());
                             seen.lock().unwrap().push((path, etag));
-                            let reply = response.lock().unwrap().clone();
                             let mut headers = format!(
                                 "HTTP/1.1 {} Test\r\nConnection: close\r\nContent-Length: {}\r\n",
                                 reply.code, reply.body.len()

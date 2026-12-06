@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 ByteBaker
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Flag simulator · Partly</title>
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><div class="bar"><span class="brand"><img src="./logo.svg" alt="" width="22" height="25">partly</span><a href="https://github.com/ByteBaker/partly">Source on GitHub</a></div></header>
+  <main>
+    <h1>Flag simulator</h1>
+    <p class="intro">Try Partly’s Rust evaluator in your browser. Your policy and sample context stay on this device.</p>
+    <fieldset class="presets"><legend>Example policy</legend>
+      <label><input type="radio" name="preset" value="percentage" checked><span>Percentage</span></label>
+      <label><input type="radio" name="preset" value="custom"><span>Custom rules</span></label>
+      <label><input type="radio" name="preset" value="record"><span>Typed record</span></label>
+    </fieldset>
+    <div class="workspace">
+      <section class="panel policy"><h2><label for="policy">Policy JSON</label></h2>
+        <textarea id="policy" maxlength="65536" spellcheck="false" autocapitalize="off" aria-describedby="policy-help"></textarea>
+        <p id="policy-help" class="help">Edit the flag or its rollout. Switching examples replaces both editors.</p>
+      </section>
+      <div class="side">
+        <section class="panel sample"><h2>Evaluation inputs</h2>
+          <label for="key">Flag key</label><input id="key" type="text" maxlength="64" spellcheck="false" autocomplete="off" autocapitalize="off">
+          <label for="context">Context JSON</label><textarea id="context" rows="4" maxlength="16384" spellcheck="false" autocapitalize="off"></textarea>
+          <div class="actions"><button id="run" type="button" disabled>Evaluate</button><button id="cancel" type="button" hidden>Cancel</button><span id="status" role="status">Loading evaluator…</span></div>
+        </section>
+        <section class="panel outcome" aria-labelledby="result-title"><h2 id="result-title">Result</h2>
+          <p id="error" role="alert" hidden></p><div id="result" aria-live="polite"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

@@ -125,8 +125,6 @@ impl Store {
         }
         flag.validate_result(&self.result_types(env)?)
             .map_err(ApiError::bad)?;
-        let config =
-            serde_json::to_string(flag).map_err(|_| ApiError::internal("Cannot encode flag"))?;
         let mut policy = self.policy(env)?;
         let previous = policy.flags.get(key).cloned();
         policy.flags.insert(key.into(), flag.clone());
@@ -137,27 +135,7 @@ impl Store {
             .as_mut()
             .ok_or_else(|| ApiError::conflict("Complete setup first"))?
             .transaction()?;
-        let before: Option<String> = transaction
-            .query_row(
-                "SELECT config FROM flags WHERE environment = ?1 AND key = ?2",
-                [env, key],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let exists: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM flags WHERE environment = ?1 AND key = ?2)",
-            [env, key],
-            |r| r.get(0),
-        )?;
-        if create && exists {
-            return Err(ApiError::conflict(
-                "A flag with this key already exists in this environment",
-            ));
-        }
-        if !create && !exists {
-            return Err(ApiError::not_found("Flag not found"));
-        }
-        if let Some(previous) = &previous {
+        if let Some(previous) = previous.as_ref().filter(|_| !create) {
             let result_type = |f: &Flag| match f {
                 Flag::Typed { result_type, .. } => result_type.clone(),
                 _ => "boolean".into(),
@@ -167,6 +145,44 @@ impl Store {
                     "A flag's result type cannot change; create a new flag",
                 ));
             }
+        }
+        let changed = Self::write_flag(&transaction, actor, env, key, flag, create)?;
+        if changed {
+            policy.revision += 1;
+            check_policy_size(&policy)?;
+        }
+        self.policy_reads.commit(transaction, changed)?;
+        // Publish only committed state; reads reuse the compiled rules across applications.
+        if changed {
+            self.policies.borrow_mut().insert(env.into(), policy);
+        }
+        Ok(())
+    }
+
+    pub(super) fn write_flag(
+        transaction: &Connection,
+        actor: &str,
+        env: &str,
+        key: &str,
+        flag: &Flag,
+        create: bool,
+    ) -> Result<bool, ApiError> {
+        let config =
+            serde_json::to_string(flag).map_err(|_| ApiError::internal("Cannot encode flag"))?;
+        let before: Option<String> = transaction
+            .query_row(
+                "SELECT config FROM flags WHERE environment = ?1 AND key = ?2",
+                [env, key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if create && before.is_some() {
+            return Err(ApiError::conflict(
+                "A flag with this key already exists in this environment",
+            ));
+        }
+        if !create && before.is_none() {
+            return Err(ApiError::not_found("Flag not found"));
         }
         let changed = transaction.execute(
             "INSERT INTO flags (environment, key, config) VALUES (?1, ?2, ?3) ON \
@@ -181,28 +197,21 @@ impl Store {
             )?;
             transaction.execute("UPDATE applications SET revision = revision + 1 WHERE id IN (SELECT application_id \
             FROM application_flags WHERE environment = ?1 AND flag_key = ?2)", [env, key])?;
-            policy.revision += 1;
-            check_policy_size(&policy)?;
             let before: Option<Value> = before
                 .map(|v| serde_json::from_str(&v))
                 .transpose()
                 .map_err(|_| ApiError::internal("Invalid stored flag"))?;
             audit(
-                &transaction,
+                transaction,
                 (actor, env),
                 if create { "created" } else { "updated" },
                 "flag",
                 key,
                 key,
-                json!({"before": before, "after": flag, "applications": Self::flag_apps(&transaction, env, key)?}),
+                json!({"before": before, "after": flag, "applications": Self::flag_apps(transaction, env, key)?}),
             )?;
         }
-        transaction.commit()?;
-        // Publish only committed state; reads reuse the compiled rules across applications.
-        if changed > 0 {
-            self.policies.borrow_mut().insert(env.into(), policy);
-        }
-        Ok(())
+        Ok(changed > 0)
     }
 
     pub fn delete_flag(&mut self, actor: &str, env: &str, key: &str) -> Result<(), ApiError> {
@@ -254,7 +263,7 @@ impl Store {
             key,
             json!({"before": before, "after": null, "applications": applications}),
         )?;
-        transaction.commit()?;
+        self.policy_reads.commit(transaction, true)?;
         self.policies.borrow_mut().insert(env.into(), policy);
         Ok(())
     }

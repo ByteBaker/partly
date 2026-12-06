@@ -15,7 +15,7 @@ task install:python
 
 Setup is only needed once. The SDK is installed in `.venv`; Task uses it without shell activation. Activate it when running Python commands directly.
 
-The published v0.0.1 wheels support regular CPython 3.14 on macOS ARM64 and Linux x86_64. A matching wheel needs no Rust compiler. Source builds require Rust and a C compiler. The next release workflow also tests CPython 3.12 and 3.13 and Linux ARM64. These additions await native release qualification. [Download the v0.0.1 wheels](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) · [Distribution targets](https://github.com/ByteBaker/partly/blob/main/docs/releasing.md#distribution-targets).
+The release workflow builds version-specific wheels for regular CPython 3.12–3.14. A matching wheel needs no Rust compiler; source builds require Rust and a C compiler. See [GitHub downloads](https://github.com/ByteBaker/partly/releases) and [platform qualification](https://github.com/ByteBaker/partly/blob/main/docs/releasing.md#distribution-targets) before choosing an archive.
 
 ## Use OpenFeature
 
@@ -40,6 +40,10 @@ Defaults: poll 30 seconds after each refresh; timeout 5 seconds for the entire d
 Background refresh failures produce a warning through Python's `partly` logger on each failed poll and are exposed in `client.last_refresh_error`; a successful refresh clears it. Configure log handlers and levels in your application; the SDK does not configure global logging. Running clients retain their policy during outages. With the default memory-only settings, a new process needs a successful initial download. A closed client can still evaluate its last policy, but cannot reconnect or accept updates.
 
 Policy downloads request uncompressed JSON. Compressed responses are rejected before reading their bodies, so decompression cannot bypass the 1 MiB limit. Keep compression disabled for `/api/policy` if you place a proxy in front of Partly. Rule and regex limits are shared with the [Rust evaluator](https://github.com/ByteBaker/partly/blob/main/docs/evaluation.md#custom-rules).
+
+## Explain a flag decision
+
+Call `client.explain("checkout", context={"id": "user-123"})` on the initialized native client. This Partly diagnostic evaluates the same policy locally without recording usage. Read `result` and `rollout` on the returned explanation. The result contains the value, type and variant. Percentage rollouts show the bucket and threshold. Custom rules show which groups and conditions matched, in dashboard order. Each condition includes its configured operand as exact JSON text. Input context values stay private. Unknown flags, unavailable policies and invalid context produce the usual SDK errors.
 
 ## Start during an outage
 

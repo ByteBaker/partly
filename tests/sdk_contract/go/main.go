@@ -61,7 +61,7 @@ func errorCode(err error) string {
 	}
 }
 
-func execute(client **partly.Client, input command) (map[string]any, error) {
+func execute(client **partly.Client, input command) (any, error) {
 	ctx := context.Background()
 	result := map[string]any{"ok": true}
 	var err error
@@ -93,12 +93,9 @@ func execute(client **partly.Client, input command) (map[string]any, error) {
 			}
 		}
 	case "resolve":
-		var value partly.Resolution
-		value, err = (*client).Resolve(input.Flag, input.Context, input.Kind, input.ExpectedType)
-		result = map[string]any{"value": value.Value, "kind": value.Kind, "variant": value.Variant}
-		if value.NamedType != "" {
-			result["named_type"] = value.NamedType
-		}
+		return (*client).Resolve(input.Flag, input.Context, input.Kind, input.ExpectedType)
+	case "explain":
+		return (*client).Explain(input.Flag, input.Context)
 	case "refresh":
 		var updated bool
 		updated, err = (*client).Refresh(ctx)

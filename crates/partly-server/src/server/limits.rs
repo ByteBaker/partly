@@ -3,9 +3,9 @@
 
 use axum::{
     Json,
-    body::{Body, Bytes},
-    extract::{FromRequest, Request, State},
-    http::{StatusCode, Version, header},
+    body::{Body, Bytes, HttpBody},
+    extract::{DefaultBodyLimit, FromRequest, MatchedPath, Request, State},
+    http::{Method, StatusCode, Version, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -25,9 +25,9 @@ use tokio::{
     time::{Instant, Sleep},
 };
 
-pub(super) const MAX_CONNECTIONS: usize = 64;
+pub(super) const MAX_CONNECTIONS: usize = 128;
 pub(super) const MAX_REQUESTS: usize = 64;
-pub(super) const MAX_BODY_BYTES: usize = 16 * 1024;
+const MAX_BODY_BYTES: usize = crate::store::MAX_FLAG_WRITE_BYTES;
 const BODY_DEADLINE: Duration = Duration::from_secs(10);
 pub(super) const HEADER_DEADLINE: Duration = Duration::from_secs(10);
 pub(super) const HTTP2_PING_INTERVAL: Duration = Duration::from_secs(10);
@@ -39,7 +39,7 @@ const PROTOCOL_PREFIX_BYTES: usize = 24;
 
 pub(super) async fn request(
     State(slots): State<Arc<Semaphore>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let Ok(_permit) = slots.try_acquire() else {
@@ -49,6 +49,25 @@ pub(super) async fn request(
             .insert(header::RETRY_AFTER, "1".parse().unwrap());
         return response;
     };
+    // Hyper has already verified an empty stream; GET alone does not imply an empty body.
+    if request.body().is_end_stream() {
+        return next.run(request).await;
+    }
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str);
+    let limit = match (request.method(), route) {
+        (
+            &Method::POST,
+            Some(
+                "/api/environments/{env}/config/preview" | "/api/environments/{env}/config/import",
+            ),
+        ) => crate::store::config::MAX_CONFIG_BYTES,
+        (&Method::POST, Some("/api/environments/{env}/simulate")) => 32 * 1024,
+        _ => MAX_BODY_BYTES,
+    };
+    DefaultBodyLimit::max(limit).apply(&mut request);
     let (parts, body) = request.into_parts();
     let read = Bytes::from_request(Request::from_parts(parts.clone(), body), &());
     let result = tokio::time::timeout(BODY_DEADLINE, read).await;
@@ -125,33 +144,42 @@ pub(super) struct Connection<T> {
     stream: T,
     _permit: OwnedSemaphorePermit,
     deadline: Pin<Box<Sleep>>,
+    expires: Instant,
     prefix_remaining: usize,
 }
 
 impl<T> Connection<T> {
     fn new(stream: T, permit: OwnedSemaphorePermit) -> Self {
+        let expires = Instant::now() + PROTOCOL_DEADLINE;
         Self {
             stream,
             _permit: permit,
-            deadline: Box::pin(tokio::time::sleep(PROTOCOL_DEADLINE)),
+            deadline: Box::pin(tokio::time::sleep_until(expires)),
+            expires,
             prefix_remaining: PROTOCOL_PREFIX_BYTES,
         }
     }
 
     fn check_deadline(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
-        if self.deadline.as_mut().poll(cx).is_ready() {
-            Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Connection timed out",
-            ))
-        } else {
-            Ok(())
+        // Activity extends expiry without rescheduling the runtime timer on every I/O.
+        if self.deadline.as_mut().poll(cx).is_pending() {
+            return Ok(());
         }
+        if Instant::now() < self.expires {
+            self.deadline.as_mut().reset(self.expires);
+            if self.deadline.as_mut().poll(cx).is_pending() {
+                return Ok(());
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Connection timed out",
+        ))
     }
 
     fn progress(&mut self) {
         if self.prefix_remaining == 0 {
-            self.deadline.as_mut().reset(Instant::now() + IDLE_DEADLINE);
+            self.expires = Instant::now() + IDLE_DEADLINE;
         }
     }
 }

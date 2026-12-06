@@ -43,6 +43,9 @@ try {
           result = { decision: decision === Decision.ENABLED ? "enabled" : "disabled" };
           break;
         }
+        case "explain":
+          result = client.explain(command.flag, command.context);
+          break;
         case "resolve": {
           result = client.resolve(command.flag, command.kind, command.context, command.expected_type);
           const method = { string: 'evaluateString', integer: 'evaluateInteger', float: 'evaluateFloat', object: 'evaluateObject' }[command.kind];

@@ -59,6 +59,10 @@ async def finish_report(client):
 async def test_usage_is_lazy_distinct_and_counts_disabled_and_invalid_context(usage):
     client, now, requests, _, _ = usage
     assert client.has_flag("f1")
+    why = client.explain("f1")
+    assert why == {"result": {"kind": "boolean", "variant": "enabled", "value": True}, "rollout": {"mode": "enabled"}}
+    with pytest.raises(InvalidContextError):
+        client.explain("f1", context={"bad": []})
     with pytest.raises(FlagNotFoundError):
         client.evaluate("unknown", context={})
     assert client.evaluate("off", context={}) is Decision.DISABLED

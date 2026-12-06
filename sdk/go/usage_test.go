@@ -112,7 +112,14 @@ func usageDue(client *Client) {
 }
 
 func TestUsageLazyDedupAndKnownFailures(t *testing.T) {
-	client, calls, _ := usageClient(t, 1)
+	client, calls, _ := usageClient(t, 2)
+	explanation, err := client.Explain("flag_001", nil)
+	if err != nil || explanation.Rollout.Mode != "disabled" || explanation.Result.Value != false {
+		t.Fatal(explanation, err)
+	}
+	if _, err := client.Explain("flag_001", map[string]any{"bad": []int{1}}); !errors.Is(err, ErrInvalidContext) {
+		t.Fatal(err)
+	}
 	for i := 0; i < 10; i++ {
 		decision, err := client.Evaluate("flag_000", nil)
 		if err != nil || decision != Disabled {

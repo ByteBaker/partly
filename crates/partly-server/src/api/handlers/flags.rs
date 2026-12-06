@@ -57,7 +57,10 @@ pub(crate) async fn flags(
     .await
 }
 
-fn parse_flag<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T, ApiError> {
+pub(super) fn parse_json<T: DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<T, ApiError> {
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -109,7 +112,7 @@ pub(crate) async fn create_flag(
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Editor)?;
         // Rule validation compiles regex; do it after auth on the blocking worker.
-        let input: SavedFlag = parse_flag(&headers, &body)?;
+        let input: SavedFlag = parse_json(&headers, &body)?;
         s.save_flag(&user.username, &env, &input.key, &input.flag, true)?;
         Ok((
             StatusCode::CREATED,
@@ -146,7 +149,7 @@ pub(crate) async fn save_flag(
     app.run(move |s| {
         let user = s.authorize(&session(&headers))?;
         user.require(&env, Role::Editor)?;
-        let flag: Flag = parse_flag(&headers, &body)?;
+        let flag: Flag = parse_json(&headers, &body)?;
         if !partly::evaluator::valid_key(&key) {
             return Err(ApiError::bad("Invalid flag key"));
         }

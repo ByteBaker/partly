@@ -1,52 +1,69 @@
 <h1><img src="docs/images/logo.svg" alt="" width="28" height="32"> Partly</h1>
 
-Open-source, self-hosted feature flags in one Rust executable, with a dashboard and SQLite. No Docker or external services required.
+**Open-source, self-hosted feature flags. One Rust binary, SQLite included, local SDK evaluation.**
 
-- Boolean, string, numeric, and named JSON results with percentage rollouts and custom rules.
-- Python, Rust, Go, and Node.js SDKs with OpenFeature providers.
-- Shared flags, app-scoped API Keys, and environment permissions.
-- Audit logs and last-reported usage. User context stays local.
+[Get started](#start-locally) · [SDKs](#sdks) · [Benchmarks](docs/benchmarks.md) · [Simulator](crates/partly-playground/README.md)
 
-![Partly dashboard with typed values, percentage rollouts, and last-reported usage](docs/images/dashboard.png)
+![Measured source build: 16.4 MiB idle memory, 0.54 microseconds per local Python evaluation, and 94,916 full policy reads per second at 96 readers](docs/images/benchmarks.svg)
 
-## Download and run
+**Highest throughput in 14 of 16 tested cases. Zero failures in 589,824 requests.** Flipt led unchanged-policy reads at 32 readers. [All results, workload details, and reproduction](docs/benchmarks.md).
 
-Download the **0.0.1 public alpha** below. See [GitHub Releases](https://github.com/ByteBaker/partly/releases) for all releases.
+## Start locally
 
-Hash-only keys, persistent SDK caches, and the other [hardening changes](docs/roadmap.md#current-hardening-work) are in development and are not included in these downloads yet.
-
-| Package | Download |
-| --- | --- |
-| Server · Linux x86_64 | [Download archive](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-x86_64-unknown-linux-musl.tar.gz) |
-| Server · macOS ARM64 | [Download archive](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-aarch64-apple-darwin.tar.gz) |
-| Python, Rust, Go, and Node.js SDKs | [Download packages](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) |
-
-Choose the matching platform and check [SHA256SUMS](https://github.com/ByteBaker/partly/releases/download/v0.0.1/SHA256SUMS). Extract the server archive, then run:
+Requires Rust **1.89.0+**, a C compiler, and [Task](https://taskfile.dev/docs/installation). Development and release builds use Rust **1.100.0**.
 
 ```sh
-./partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
+task run
 ```
 
-1. Open <http://127.0.0.1:8080> and create an administrator account.
+1. Open <http://127.0.0.1:8080> and create your administrator account.
 2. Create `new_checkout` with **Enabled for everyone**. Under **Apps & Keys**, create an app and select that flag.
-3. Copy the application ID and API Key, then follow your language's **Docs** example.
+3. Copy the application ID and API Key into your [SDK example](#sdks).
 
-Reuse the database path on restart. Set up [HTTPS](crates/partly-server/README.md#https) before remote access.
+`task run` builds the server when needed and starts it with `./partly.db`. Keep that file across restarts. [Server options and HTTPS](crates/partly-server/README.md).
 
-## Connect an application
+<details>
+<summary>Use a prebuilt alpha instead</summary>
 
-| SDK | Runnable example |
-| --- | --- |
-| [Python · CPython 3.14](sdk/python/README.md) | [Quickstart](examples/python/README.md) |
-| [Rust](sdk/rust/README.md) | [Quickstart](examples/rust/README.md) |
-| [Go](sdk/go/README.md) | [Quickstart](examples/go/README.md) |
-| [Node.js / TypeScript](sdk/node/README.md) | [Quickstart](examples/node/README.md) |
+Download and extract: [Linux x86_64](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-x86_64-unknown-linux-musl.tar.gz) · [macOS ARM64](https://github.com/ByteBaker/partly/releases/download/v0.0.1/partly-aarch64-apple-darwin.tar.gz) · [Checksums](https://github.com/ByteBaker/partly/releases/download/v0.0.1/SHA256SUMS).
 
-Supply the URL, environment, application ID, and API Key. Initialize once at startup, reuse the client for local evaluation, and close at shutdown. Examples use OpenFeature with explicit error handling; native APIs remain available. [OpenFeature coverage and limits](docs/openfeature.md#coverage-and-limits).
+```sh
+./partly serve
+```
 
-## How it compares
+No compiler, Task, or Docker needed. Follow the same dashboard steps above.
 
-All five support a shared, self-hosted control plane. Local evaluation runs inside applications. Checked November 2026; paid features are marked.
+[All release packages](https://github.com/ByteBaker/partly/releases).
+
+</details>
+
+## What you get
+
+- **Typed flags:** Boolean, string, numbers, named enums, and flat JSON records.
+- **Targeting:** percentage rollouts and rules on your application's context.
+- **Team control:** environments, app-scoped keys, individual accounts, and RBAC.
+- **Change history:** audit logs, flag rollback, and last-reported usage.
+- **Configuration tools:** JSON import/export, evaluation explanations, and a simulator.
+
+![Partly dashboard with typed flags, rollout controls, and usage reports](docs/images/dashboard.png)
+
+## SDKs
+
+| Language | Example | Reference |
+| --- | --- | --- |
+| Python | [Quickstart](examples/python/README.md) | [SDK](sdk/python/README.md) |
+| Rust | [Quickstart](examples/rust/README.md) | [SDK](sdk/rust/README.md) |
+| Go | [Quickstart](examples/go/README.md) | [SDK](sdk/go/README.md) |
+| Node.js / TypeScript | [Quickstart](examples/node/README.md) | [SDK](sdk/node/README.md) |
+
+Initialize once at startup; reuse the client for local decisions. Examples use OpenFeature; native APIs are also available. [OpenFeature coverage](docs/openfeature.md#coverage-and-limits).
+
+## Compare
+
+<details>
+<summary>Features and SDK availability</summary>
+
+All five offer a shared, self-hosted control plane. Checked November 2026; paid features are marked.
 
 | Capability | **Partly** | [Flipt](https://docs.flipt.io/v2/introduction) | [GO Feature Flag](https://gofeatureflag.org/docs) | [Unleash](https://docs.getunleash.io/support/oss-comparison) | [Flagsmith](https://docs.flagsmith.com/flagsmith-concepts/platform-architecture) |
 | --- | --- | --- | --- | --- | --- |
@@ -72,41 +89,30 @@ OpenFeature integration does not imply full conformance. Git history and notific
 | Java, .NET, Ruby, PHP | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Browser, iOS, Android | ❌ | ✅ | ✅ | ✅ | ✅ |
 
-### Memory
+</details>
+
+<details>
+<summary>Deployment memory references</summary>
 
 These are **different workloads and deployment sizes**, not a benchmark ranking or minimum requirements.
 
 | RAM reference | **Partly** | [Flipt](https://github.com/flipt-io/helm-charts/blob/main/charts/flipt-v2/values.yaml) | [GO Feature Flag](https://github.com/thomaspoignant/go-feature-flag/blob/main/cmd/relayproxy/helm-charts/relay-proxy/values.yaml) | [Unleash](https://docs.getunleash.io/deploy/configuring-unleash#resource-recommendations) | [Flagsmith](https://docs.flagsmith.com/deployment-self-hosting/scaling-and-performance/sizing-and-scaling#small) |
 | --- | --- | --- | --- | --- | --- |
-| Server | ~34.5 MiB sampled RSS after setup | Not specified | 128 MiB Helm reservation | 512 MiB–1 GiB recommended | 2 × 2 GB API workers, Small production tier |
+| Server | 16.4 MiB measured idle RSS, 100 flags | Not specified | 128 MiB Helm reservation | 512 MiB–1 GiB recommended | 2 × 2 GB API workers, Small production tier |
 | Additional services | SQLite included | None required | None required | PostgreSQL ≥1 GiB | Database 8 GB + task worker 2 GB in that tier |
 
-Partly's [measurement](docs/releasing.md#benchmarks) used one flag without application load; production sizing needs testing. Flipt leaves resources unset. Flagsmith's task worker is [optional](https://docs.flagsmith.com/deployment-self-hosting/scaling-and-performance/asynchronous-task-processor).
+Partly's [measurement](docs/benchmarks.md) is an observation, not a production sizing recommendation. Flipt leaves resources unset. Flagsmith's task worker is [optional](https://docs.flagsmith.com/deployment-self-hosting/scaling-and-performance/asynchronous-task-processor).
 
-## Limits and next steps
+</details>
 
-- Named records are flat, with required fields. No nested records, arrays, or weighted experiments. [Typed results and SDK enhancements](docs/typed-results.md).
-- Single server; no HA or SSO. New API Keys are shown only when issued; older prerelease databases and backups may contain plaintext keys.
-- Policies are limited to 1 MiB, with [rule limits](docs/evaluation.md#custom-rules) and [server request limits](crates/partly-server/README.md#request-and-policy-limits).
-- SDKs evaluate in memory. Configure `cache_dir` for recovery across process restarts during server outages. Revocation takes effect when received; disconnected clients can retain an older policy.
-- Release targets: macOS ARM64 and Linux x86_64. [Release checks and remaining work](docs/releasing.md).
+## Alpha limits
 
-## Development and guides
+- Single server; no HA or SSO. Release binaries target macOS ARM64 and Linux x86_64.
+- Flat records and required fields; no nested values, arrays, or weighted experiments. [Type and policy limits](docs/typed-results.md).
+- SDKs keep working during server outages. Opt into `cache_dir` to recover after an application restart. Revocation takes effect when the client receives it.
 
-### Build locally
+## Development
 
-Requires Rust 1.89.0+, a C compiler, and [Task](https://taskfile.dev/docs/installation). The downloaded server needs none of these tools.
+`task setup` prepares development tools and hooks. `task check` runs lint and security checks; `task test` builds and tests all components. [Commands and release workflow](docs/releasing.md#build-and-verify).
 
-```sh
-task build:server
-./target/release/partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
-```
-
-Then follow the [dashboard setup steps](#download-and-run).
-
-Use `task setup` once, then `task check`, `task build`, or `task test`. Pre-push checks include vulnerability scans without building product artifacts. See [requirements, commands, and CI tiers](docs/releasing.md#build-and-verify).
-
-- [Server: permissions, logs, HTTPS, backups, and recovery](crates/partly-server/README.md)
-- [HTTP API contract](docs/openapi.json) · [Evaluation rules](docs/evaluation.md) · [OpenFeature](docs/openfeature.md) · [Roadmap](docs/roadmap.md)
-
-Partly is licensed under **[Apache-2.0](LICENSE)**, including the server, dashboard, and SDKs. [License details](docs/licensing.md).
+[Server guide](crates/partly-server/README.md) · [HTTP API](docs/openapi.json) · [Evaluation tools](docs/evaluation.md) · [Roadmap](docs/roadmap.md) · [Apache-2.0 license](LICENSE)

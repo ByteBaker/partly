@@ -13,6 +13,38 @@ tasks:
   default:
     cmds: [task --list]
 
+  benchmark:
+    desc: Compare local flag servers with the isolated benchmark environment (see docs/benchmarks.md)
+    cmds:
+      - '".cache/benchmarks/venv/bin/python" tests/benchmark_compare.py {{.CLI_ARGS}}'
+
+  playground:setup:
+    desc: Install the WebAssembly target and the matching build tool in the checkout cache
+    cmds:
+      - rustup target add wasm32-unknown-unknown
+      - rustup component add rust-docs
+      - cargo install wasm-bindgen-cli --version '=0.2.129' --locked --bin wasm-bindgen --root .cache/playground-tools
+
+  playground:build:
+    desc: Build the self-contained static flag simulator in .cache/playground-dist
+    preconditions:
+      - sh: test "$(.cache/playground-tools/bin/wasm-bindgen --version)" = "wasm-bindgen 0.2.129"
+        msg: Run task playground:setup to install the matching WebAssembly tool.
+      - sh: cmp -s "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" sdk/python/RUST_STDLIB_NOTICES.html
+        msg: Install the project's Rust toolchain and rust-docs component for matching standard-library notices.
+    cmds:
+      - cargo build --release --locked --target wasm32-unknown-unknown --target-dir target -p partly-playground
+      - |
+        set -eu
+        dist=.cache/playground-dist
+        rm -rf "$dist"
+        mkdir -p "$dist"
+        .cache/playground-tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$dist" target/wasm32-unknown-unknown/release/partly_playground.wasm
+        for asset in index.html app.js worker.js style.css; do
+          cp "crates/partly-playground/web/$asset" "$dist/"
+        done
+        cp docs/images/logo.svg LICENSE NOTICE crates/partly-playground/THIRD_PARTY_NOTICES.txt sdk/python/RUST_STDLIB_NOTICES.html "$dist/"
+
   setup:
     desc: Install development dependencies and the pre-push hook
     cmds:
@@ -158,6 +190,11 @@ tasks:
   build:server:
     desc: Build only the standalone server
     cmds: [cargo build --release --locked -p partly-server]
+
+  run:
+    desc: Build and start the local server (pass server options after --)
+    cmds:
+      - cargo run --release --locked -p partly-server -- serve {{.CLI_ARGS}}
 
   build:python:
     desc: Build the CPython 3.14 wheel

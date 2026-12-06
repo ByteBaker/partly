@@ -52,6 +52,16 @@ PARTLY_BROWSER=firefox cargo test --locked -p partly-e2e --features browser --te
 PARTLY_BROWSER=webkit cargo test --locked -p partly-e2e --features browser --test e2e dashboard:: -- --test-threads=4
 ```
 
+The optional `playground` feature verifies the built public simulator under `/partly/`
+using the real WebAssembly evaluator. Build the static files first. The test fails
+if any required asset is missing. Set `PARTLY_BROWSER` to `firefox` or `webkit` to
+repeat the same test on those engines.
+
+```sh
+task playground:build
+PLAYWRIGHT_SKIP_DRIVER_DOWNLOAD=1 cargo test --locked -p partly-e2e --features playground --test e2e playground::
+```
+
 Use a module filter to select `api::`, `sdk::`, or `dashboard::`, or narrow it to
 `sdk::contract::python::` or `api::operations::`.
 `PARTLY_BINARY` selects a built server; `PARTLY_PYTHON` selects
@@ -69,6 +79,7 @@ test closes its context on success, failure, or timeout.
 | --- | --- |
 | `tests/api/{control_plane,flags,keys,applications,rbac}.rs` | Setup, authentication, scoped flags and keys, confirmation, audits, roles |
 | `tests/api/types.rs`, `tests/dashboard/types.rs` | Named types, all result inputs, immutable contracts, permissions, readable audits, and v1/v2 policy scoping |
+| `tests/api/{config,simulation}.rs` | Portable configuration, atomic reviewed imports, saved/draft simulation, exact numbers, permissions and context privacy |
 | `tests/api/usage.rs` | Exact per-key/flag writes, scope, rollback, retention, revocation, and schema compatibility |
 | `tests/api/{operations,recovery,https}.rs` | Restart, crash recovery, backups, password recovery, TLS validation, graceful shutdown |
 | `tests/api/openapi.rs` | CLI/HTTP export, generated contract consistency, every API operation, and JSON Schema validation |

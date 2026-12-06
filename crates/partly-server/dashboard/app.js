@@ -1,6 +1,7 @@
 // Copyright 2026 ByteBaker
 // SPDX-License-Identifier: Apache-2.0
 
+/* global openSimulator, openConfiguration */
 /* exported createEditor */
 "use strict";
 const $ = id => document.getElementById(id);
@@ -66,11 +67,11 @@ function numberValue(value) {
   if (Number.isInteger(result) && !Number.isSafeInteger(result)) throw new Error('This number is too large to edit accurately in the dashboard. Use a number between −9007199254740991 and 9007199254740991.');
   return result;
 }
-async function api(path, method = 'GET', body, headers = {}) {
+async function dashboardRequest(path, method = 'GET', body, headers = {}) {
   const response = await fetch(`/api${path}`, {
     method, credentials: 'same-origin',
     headers: { ...headers, 'X-Partly-Request': 'dashboard', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body,
   });
   if (!response.ok) {
     let message = await response.text();
@@ -80,6 +81,10 @@ async function api(path, method = 'GET', body, headers = {}) {
       : 'Your session has ended. Save a copy of your edits, then reload to sign in.';
     throw new Error(message || `Request failed (${response.status})`);
   }
+  return response;
+}
+async function api(path, method = 'GET', body, headers = {}) {
+  const response = await dashboardRequest(path, method, JSON.stringify(body), headers);
   if (response.status === 204) return;
   const result = await response.json();
   if (response.headers.has('X-Partly-Version')) responseVersions.set(result, response.headers.get('X-Partly-Version'));
@@ -371,11 +376,13 @@ function flagRow(key, flag, version = responseVersions.get(flag)) {
       await api(`/environments/${environment}/flags/${key}`, 'DELETE', undefined, confirmation); flagUsage.delete(key); untrack(form); form.remove(); updateFlagCount(); showNotice('Deleted', $('flags'));
     });
   }); remove.setAttribute('aria-label', `Delete ${key}`);
-  actions.append(save, remove); heading.append(identity, actions); form.append(heading);
-  const editor = createFlagEditor(flag, key); form.append(editor.area, usageDetails(key));
+  const editor = createFlagEditor(flag, key);
+  const simulate = button('Try context', '', () => openSimulator(simulate, key, () => isDirty(form) ? editor.value() : undefined));
+  actions.append(simulate, save, remove); heading.append(identity, actions); form.append(heading);
+  form.append(editor.area, usageDetails(key));
   const error = node('p', '', 'notice error item-error'); error.hidden = true; error.setAttribute('role', 'alert'); form.append(error);
   if (!canEdit) {
-    actions.hidden = true; indicator.hidden = true;
+    save.hidden = true; remove.hidden = true; indicator.hidden = true;
     editor.area.querySelectorAll('input, textarea, button').forEach(control => { control.disabled = true; });
   } else track(form, editor.read, save, indicator);
   form.addEventListener('submit', event => {
@@ -653,7 +660,7 @@ function auditState(type, value, title) {
         group.forEach((condition, index) => {
           if (index) conditions.append(node('p', 'AND', 'audit-join'));
           const rule = node('p', '', 'audit-condition');
-          const value = typeof condition.v === 'string' ? `“${condition.v}”` : String(condition.v);
+          const value = ops[condition.op][1] === 'string' ? `“${condition.v}”` : String(condition.v);
           rule.append(node('code', condition.k), ` ${ops[condition.op][0].toLowerCase()} `, node('span', value));
           conditions.append(rule);
         });
@@ -783,6 +790,8 @@ $('create-flag').addEventListener('click', () => {
   track($('new-flag'), () => ({ key: $('flag-key').value, ...modalEditor.read() })); $('flag-dialog').showModal(); $('flag-key').focus();
 });
 $('close-flag').addEventListener('click', closeFlag); $('cancel-flag').addEventListener('click', closeFlag);
+$('try-draft').addEventListener('click', () => openSimulator($('try-draft'), $('flag-key').value, modalEditor.value));
+$('configuration').addEventListener('click', openConfiguration);
 $('flag-dialog').addEventListener('cancel', event => { event.preventDefault(); closeFlag(); });
 $('new-flag').addEventListener('submit', event => {
   event.preventDefault(); action(event.submitter, async () => {
@@ -977,6 +986,10 @@ async function boot() {
     typedFlags = Object.keys(flags).filter(key => flags[key].mode === 'typed');
     availableFlags = Object.keys(flags); result.applications.forEach(app => $('apps').append(appRow(app)));
     if (!result.applications.length) $('apps').append(node('p', 'No applications in this environment.', 'empty'));
+    if (sessionStorage.getItem('partly-imported') === environment) {
+      sessionStorage.removeItem('partly-imported'); $('configuration').focus();
+      showNotice('Imported', $('configuration'));
+    }
   } else if (currentScreen === 'users') {
     const { users } = await api('/users');
     users.forEach(user => $('users').append(userRow(user)));

@@ -12,6 +12,32 @@ type Resolution struct {
 	NamedType string `json:"named_type,omitempty"`
 }
 
+// Explanation is a local Partly diagnostic. Conditions show the configured operand as JSON text.
+type Explanation struct {
+	Result  Resolution         `json:"result"`
+	Rollout RolloutExplanation `json:"rollout"`
+}
+
+type RolloutExplanation struct {
+	Mode      string             `json:"mode"`
+	Bucket    *uint32            `json:"bucket,omitempty"`
+	Threshold *uint32            `json:"threshold,omitempty"`
+	Action    string             `json:"action,omitempty"`
+	Groups    []GroupExplanation `json:"groups,omitempty"`
+}
+
+type GroupExplanation struct {
+	Matched    bool                   `json:"matched"`
+	Conditions []ConditionExplanation `json:"conditions"`
+}
+
+type ConditionExplanation struct {
+	K        string `json:"k"`
+	Op       string `json:"op"`
+	Expected string `json:"expected"`
+	Matched  bool   `json:"matched"`
+}
+
 func resultNumbers(value any) any {
 	switch v := value.(type) {
 	case json.Number:

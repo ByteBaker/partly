@@ -54,14 +54,30 @@ fn boundaries_and_monotonic_rollout() {
         }
     }
     assert!((2200..2800).contains(&selected));
+    for (policy, threshold) in policies.iter().zip([0, 2500, 5000, 10000]) {
+        let input = context(json!({"id":"user-42"}));
+        let report = policy.explain("checkout", &input).unwrap();
+        assert_eq!(
+            report.result,
+            policy.resolve("checkout", &input, "boolean", None).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(report.rollout).unwrap(),
+            json!({"mode":"percentage","bucket":9426,"threshold":threshold})
+        );
+    }
     for (mode, decision) in [
         ("enabled", Decision::Enabled),
         ("disabled", Decision::Disabled),
     ] {
+        let policy = policy(json!({"mode":mode}));
+        let explanation = policy.explain("checkout", &Context::new()).unwrap();
+        assert_eq!(explanation.result.variant, mode);
         assert_eq!(
-            policy(json!({"mode":mode})).evaluate("checkout", &Context::new()),
-            Ok(decision)
+            serde_json::to_value(explanation.rollout).unwrap(),
+            json!({"mode":mode})
         );
+        assert_eq!(policy.evaluate("checkout", &Context::new()), Ok(decision));
     }
 }
 
@@ -73,6 +89,13 @@ fn operators_match_exact_types_and_case() {
         ("ge", json!(18), json!(18), json!(17.9)),
         ("gt", json!(18), json!(18.1), json!(18)),
         ("eq", json!(18), json!(18.0), json!(18.1)),
+        ("eq", json!(u64::MAX), json!(u64::MAX), json!(u64::MAX - 1)),
+        (
+            "matches",
+            json!("<a \"x\">"),
+            json!("<a \"x\">"),
+            json!("private"),
+        ),
         ("prefix", json!("Pro"), json!("Product"), json!("product")),
         ("suffix", json!(".com"), json!("a.com"), json!("a.COM")),
         ("contains", json!("Pro"), json!("aProZ"), json!("aproZ")),
@@ -87,6 +110,21 @@ fn operators_match_exact_types_and_case() {
     ];
     for (op, expected, yes, no) in cases {
         let policy = custom(json!([[{"k":"x","op":op,"v":expected}]]), "enable");
+        for (input, matched) in [(&yes, true), (&no, false)] {
+            let input = context(json!({"x":input}));
+            let explanation = policy.explain("checkout", &input).unwrap();
+            assert_eq!(
+                explanation.result,
+                policy.resolve("checkout", &input, "boolean", None).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_value(explanation.rollout).unwrap(),
+                json!({
+                    "mode":"custom","action":"enable","groups":[{"matched":matched,
+                        "conditions":[{"k":"x","op":op,"expected":expected.to_string(),"matched":matched}]}]
+                })
+            );
+        }
         assert_eq!(
             policy.evaluate("checkout", &context(json!({"x":yes}))),
             Ok(Decision::Enabled),
@@ -108,6 +146,33 @@ fn groups_actions_and_errors_do_not_short_circuit() {
         ("disable", Decision::Disabled, Decision::Enabled),
     ] {
         let policy = custom(groups.clone(), action);
+        let sample = context(json!({"plan":"private-input","age":18,"staff":true}));
+        let explanation = policy.explain("checkout", &sample).unwrap();
+        assert_eq!(
+            explanation.result.value,
+            json!(matches!(yes, Decision::Enabled))
+        );
+        let trace = serde_json::to_value(explanation.rollout).unwrap();
+        assert!(!trace.to_string().contains("private-input"));
+        assert_eq!(trace["action"], action);
+        assert_eq!(trace["groups"][0]["matched"], false);
+        assert_eq!(trace["groups"][0]["conditions"][1]["matched"], true);
+        assert_eq!(trace["groups"][1]["matched"], true);
+        let first_match = context(json!({"plan":"pro","age":18,"staff":false}));
+        let trace = serde_json::to_value(policy.explain("checkout", &first_match).unwrap().rollout)
+            .unwrap();
+        assert_eq!(trace["groups"][0]["matched"], true);
+        assert_eq!(trace["groups"][1]["conditions"][0]["matched"], false);
+        for invalid in [
+            json!({"plan":"pro","age":18}),
+            json!({"plan":"pro","age":18,"staff":"private"}),
+        ] {
+            let input = context(invalid);
+            assert_eq!(
+                policy.explain("checkout", &input).unwrap_err(),
+                policy.evaluate("checkout", &input).unwrap_err()
+            );
+        }
         assert_eq!(
             policy.evaluate(
                 "checkout",

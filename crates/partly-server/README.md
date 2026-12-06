@@ -15,24 +15,25 @@ One executable serves the dashboard and API, with Axum and embedded SQLite. No s
 
 Unit tests live beside their module in `tests.rs`; process and browser tests are in [the E2E harness](../../tests/e2e/README.md). See the [Rust style rules](../../docs/releasing.md#rust-structure-and-formatting).
 
-## Local build
+## Build and run locally
 
 From the repository root:
 
 ```sh
-task build:server
-./target/release/partly serve --host 127.0.0.1 --port 8080 --db ./partly.db
+task run
 ```
 
-These flags show the defaults. The database's parent directory must exist. Reuse the same path on restart. Ctrl+C or SIGTERM stops the server, allowing up to three seconds for requests to finish. Account sessions expire after 12 hours or a restart.
+This builds the release server if needed and starts it at `http://127.0.0.1:8080` with `./partly.db`. Pass options with `task run -- --port 9090 --db ./another.db`. Use `task build:server` to build without starting it. The database's parent directory must exist. Reuse the same path on restart. Ctrl+C or SIGTERM stops the server, allowing up to three seconds for requests to finish. Account sessions expire after 12 hours or a restart.
 
 ## Request and policy limits
 
-The server accepts up to 64 connections, including TLS handshakes, and 64 active requests. Excess connections close immediately; excess requests receive `503` with `Retry-After: 1`. TLS handshakes, HTTP protocol detection, and HTTP/1 headers each have a 10-second deadline. Trickle bytes do not extend these deadlines. Connections also close after at most 30 seconds without read or write progress; the HTTP/1 header deadline can close them sooner. HTTP/2 also sends a ping after 10 seconds without protocol activity and requires an acknowledgement within 10 seconds, so incomplete frames cannot hold a connection open. Healthy connections can stay open across requests.
+The server accepts up to 128 connections, including TLS handshakes, and 64 active requests. Excess connections close immediately; excess requests receive `503` with `Retry-After: 1`. TLS handshakes, HTTP protocol detection, and HTTP/1 headers each have a 10-second deadline. Trickle bytes do not extend these deadlines. Connections also close after at most 30 seconds without read or write progress; the HTTP/1 header deadline can close them sooner. HTTP/2 also sends a ping after 10 seconds without protocol activity and requires an acknowledgement within 10 seconds, so incomplete frames cannot hold a connection open. Healthy connections can stay open across requests.
 
-Request bodies must finish within 10 seconds, even when bytes keep arriving, and stay within 16 KiB. Slow bodies receive `408`; oversized bodies receive `413`.
+Request bodies must finish within 10 seconds, even when bytes keep arriving. Configuration preview and import accept up to 2 MiB per request. A simulation accepts up to 32 KiB for a draft flag and its sample context. Other requests accept up to 16 KiB. Slow bodies receive `408`; oversized bodies receive `413`.
 
-Saved policies reuse compiled rules across reads and applications. A cache update follows a successful database commit; rejected writes leave the previous policy intact. The shared evaluator enforces [rule and regex limits](../../docs/evaluation.md#custom-rules) in the server and every SDK. Existing databases that exceed these limits are rejected without modification; review their rules before upgrading.
+Saved policies reuse compiled rules across applications. Each SDK poll hashes the presented key and checks its environment and application. The server keeps up to 256 verified key bindings and 32 serialized application policies with their ETags. A matching request can return the existing bytes or a bodyless `304`. Cache misses authenticate against SQLite, including the current revocation status and application revision. A policy, assignment or key change clears these entries as it commits. Rejected writes preserve the previous policy. Make live changes through Partly; stop the server before direct SQLite maintenance.
+
+Each cached policy is at most 1 MiB; in-flight responses can retain references to evicted bytes. The shared evaluator enforces [rule and regex limits](../../docs/evaluation.md#custom-rules) in the server and every SDK. Existing databases that exceed these limits are rejected without modification; review their rules before upgrading.
 
 ## Logging
 
@@ -75,9 +76,9 @@ Use `https://flags.example.com:8443` in the browser and SDK. Point that DNS name
 
 Missing database: Partly shows setup on a loopback address without creating files. Submitting valid credentials creates the database, the initial administrator, and Development and Production environments in one transaction.
 
-Existing database: Partly checks its schema, integrity, credentials, and policies before serving requests. Invalid or incompatible files are rejected, never reset. Schema v1 has no migrations; older incompatible POC databases need a fresh `--db` path.
+Existing database: Partly checks its schema, integrity, credentials, and policies before serving requests. Invalid or incompatible files are rejected, never reset. Schema V0 has no upgrade migrations; older incompatible POC databases need a fresh `--db` path.
 
-Passwords use salted Argon2id hashes. New API Keys contain 256 random bits. SQLite stores their SHA-256 hashes and masked identifiers. Copy the secret when you create the key or its application. If you lose it, issue a replacement and revoke the old key. Databases from the earlier plaintext-key prerelease require the matching executable. Keep those databases and backups private and rotate keys that may have been exposed.
+Passwords use salted Argon2id hashes. New API Keys contain 256 random bits. SQLite stores their SHA-256 hashes and masked identifiers. Copy the secret when you create the key or its application. If you lose it, issue a replacement and revoke the old key. Keep databases and backups private, and rotate keys that may have been exposed.
 
 A persistent `<database>.lock` file prevents concurrent servers or password resets. Do not remove it while Partly is running; the OS releases the lock on exit. Unix databases with multiple hard links are rejected; remove extra links or use an independent copy. Symbolic links share the original database lock.
 
@@ -129,7 +130,7 @@ chmod 600 ./partly-restored.db
 
 For HTTPS, add your usual TLS flags. Sign in and check flags, assignments and key access. Clients refresh to the restored policy on their next successful poll. A backup can restore keys revoked after its creation. Reconcile these revocations before exposing the restored server to applications. Keep the original database for recovery.
 
-Before upgrading, back up the database using its matching version and keep the old executable. This alpha has no schema migrations. If a future upgrade changes the schema, rollback requires the matching older executable and its pre-upgrade backup.
+Before upgrading, back up the database using its matching version and keep the old executable. Fresh instances use the single [V0 schema](migrations/000_initial.sql), with SQLite user version 0. Partly checks the existing layout on every open and preserves incompatible files. This alpha has no upgrade migrations. If a future upgrade changes the schema, rollback requires the matching older executable and its pre-upgrade backup.
 
 ## Dashboard
 
@@ -155,6 +156,30 @@ API Keys read policies and report usage; they cannot edit flags or accounts. The
 
 ![Audit history with before and after states and affected applications](../../docs/images/audits.png)
 
+## Transfer an environment configuration
+
+An environment member can export its named types, flag definitions and application assignments with `GET /api/environments/{env}/config`. The file uses application names so it can be reviewed in Git or applied to another environment. For example:
+
+```json
+{
+  "format_version": 1,
+  "types": {},
+  "flags": {"checkout": {"mode": "percentage", "percentage": 25}},
+  "applications": {"Store": ["checkout"]}
+}
+```
+
+To import as a manager:
+
+1. Send the document to `POST /api/environments/{env}/config/preview`. Review the changes and the applications that currently use or would receive each changed flag.
+2. Send `{"config": <document>, "token": <preview token>, "confirmations": [...]}` to `POST /api/environments/{env}/config/import`. Include the exact case-sensitive `environment/flag_name` for every updated flag. If the target or file changes, preview again.
+
+Missing items are added. Omitted items keep their existing settings. Each listed application receives its full listed selection. Named types and each flag's result type are fixed. Reimporting identical settings leaves revisions and audits unchanged. All changes and audit entries commit together. A flag audit records the applications assigned when the flag is written. The following application audits record selection changes made in the same import.
+
+The import request, including confirmations, must fit within 2 MiB. Each item must fit the ordinary 16 KiB editor limit, including its name or key. Split larger configurations into smaller imports. Import the types and flags first, then the applications that select them.
+
+Matching application names keep their IDs and existing keys. Each newly imported application gets a fresh ID and starts without keys. Open **Apps & Keys** to issue a key in the target environment. Configuration transfers omit accounts, sessions, permissions, credentials, usage, audit history and server revisions. Use a [database backup](#backup-restore-and-upgrades) to recover the whole instance.
+
 ## Usage reporting
 
 The SDK remembers distinct known flag checks, including disabled decisions and checks with invalid context or the wrong result type. During evaluation it schedules a background report when 128 names are pending or 60 seconds have elapsed. It sends up to 128 names per request; repeated checks of the same flag use one entry. Evaluation never waits for that request. Failures retain pending names and wait at least 60 seconds before another evaluation can retry. Idle clients do not send; shutdown cancels reports and discards pending names.
@@ -163,7 +188,7 @@ The server stores one row per API Key and flag, using server receipt time. Each 
 
 **Feature flags** shows **Last reported use**, expandable by application and key. **Apps & Keys** shows each key's last reported use. Reload the page for updated activity. An empty history says **No usage reported**. These are cleanup hints: an idle, disconnected, closed, crashed, or older SDK may not report a flag it still uses. No evaluation contexts, outcomes, counts, or event history are sent.
 
-Usage uses the initial v1 schema. Earlier development databases without its table are rejected without modification; use a fresh database path. No upgrade migration is included in this alpha.
+Usage uses the initial V0 schema. Earlier development databases without its table are rejected without modification; use a fresh database path. No upgrade migration is included in this alpha.
 
 ## HTTP contract
 
@@ -195,4 +220,4 @@ Schemas describe wire structure. Validation that depends on stored state or runt
 
 Use **Types** to define immutable enums and flat JSON records, then choose a result type when creating a flag. Both selected and other values must match it. Types are environment-scoped; Managers create/delete them, and Editors may use existing types. Referenced types cannot be deleted, and deleted names remain reserved. Type and flag writes share the existing transactional audits.
 
-[Typed results](../../docs/typed-results.md) describes bounds, OpenFeature getters, native enhancements, and v1/v2 policy compatibility. Upgrade SDKs before assigning typed flags. The type table is part of development schema v1; older incompatible development databases are preserved and rejected, not migrated or reset.
+[Typed results](../../docs/typed-results.md) describes bounds, OpenFeature getters, native enhancements, and v1/v2 policy compatibility. Upgrade SDKs before assigning typed flags. The type table is part of development schema V0; older incompatible development databases are preserved and rejected, not migrated or reset.

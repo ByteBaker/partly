@@ -39,6 +39,10 @@ pub fn router() -> (Router<App>, OpenApi) {
             handlers::flags::delete_flag
         ))
         .routes(routes!(handlers::flags::flag_impact))
+        .routes(routes!(handlers::simulation::simulate))
+        .routes(routes!(handlers::config::export_config))
+        .routes(routes!(handlers::config::preview_config))
+        .routes(routes!(handlers::config::import_config))
         .routes(routes!(
             handlers::types::types,
             handlers::types::create_type

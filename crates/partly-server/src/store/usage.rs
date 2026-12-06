@@ -21,7 +21,7 @@ impl Store {
             .as_mut()
             .ok_or_else(|| ApiError::conflict("Complete setup first"))?
             .transaction()?;
-        let (id, _) = Self::authorize_key(&tx, key, env, app)?;
+        let (id, _) = Self::authorize_key(&tx, &super::key_digest(key), env, app)?;
         if input.flags.len() > 128
             || input
                 .flags

@@ -57,20 +57,35 @@ impl Store {
         flags: &[String],
     ) -> Result<Application, ApiError> {
         self.environment(env)?;
+        let created = id.is_none();
+        let tx = self.db()?.unchecked_transaction()?;
+        let id = Self::write_application(&tx, actor, env, id, name, flags)?;
+        let mut app = Self::read_application(&tx, env, &id)?;
+        if created {
+            app.keys
+                .push(Self::insert_key(&tx, actor, env, &id, "Default")?);
+        }
+        self.policy_reads.commit(tx, true)?;
+        Ok(app)
+    }
+
+    pub(super) fn write_application(
+        tx: &Connection,
+        actor: &str,
+        env: &str,
+        id: Option<&str>,
+        name: &str,
+        flags: &[String],
+    ) -> Result<String, ApiError> {
         let name = key_name(name)?;
         let created = id.is_none();
         let id = id
             .map(str::to_owned)
             .unwrap_or_else(|| format!("app_{}", &secret()[..20]));
-        let tx = self
-            .connection
-            .as_mut()
-            .ok_or_else(|| ApiError::conflict("Complete setup first"))?
-            .transaction()?;
         let before = if created {
             None
         } else {
-            Some(Self::read_application(&tx, env, &id)?)
+            Some(Self::read_application(tx, env, &id)?)
         };
         let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM applications WHERE environment = ?1 AND name = ?2 AND id != ?3)", params![env, name, id], |r| r.get(0))?;
         if duplicate {
@@ -124,7 +139,7 @@ impl Store {
             .map(|app| json!({"name": app.name, "flags": app.flags}));
         if before.as_ref() != Some(&after) {
             audit(
-                &tx,
+                tx,
                 (actor, env),
                 if created { "created" } else { "updated" },
                 "app",
@@ -133,12 +148,6 @@ impl Store {
                 json!({"application_id": id, "before": before, "after": after}),
             )?;
         }
-        let mut app = Self::read_application(&tx, env, &id)?;
-        if created {
-            app.keys
-                .push(Self::insert_key(&tx, actor, env, &id, "Default")?);
-        }
-        tx.commit()?;
-        Ok(app)
+        Ok(id)
     }
 }

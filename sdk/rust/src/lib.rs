@@ -28,7 +28,7 @@ mod values;
 
 #[cfg(feature = "client")]
 pub use error::{Error, UrlParseError};
-pub use evaluator::{Context, Decision, EvaluationError, Resolution};
+pub use evaluator::{Context, Decision, EvaluationError, Explanation, Resolution};
 #[cfg(feature = "client")]
 pub use models::{Client, ClientBuilder};
 

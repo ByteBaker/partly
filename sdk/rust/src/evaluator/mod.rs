@@ -4,6 +4,7 @@
 //! Policy validation and local evaluation shared by all Partly SDKs.
 
 mod evaluation;
+mod explanation;
 mod limits;
 mod models;
 mod numbers;
@@ -16,6 +17,7 @@ mod tests;
 mod values;
 
 pub use evaluation::bucket;
+pub use explanation::{ConditionExplanation, Explanation, GroupExplanation, RolloutExplanation};
 pub use models::{
     Condition, Context, Decision, EvaluationError, Flag, MAX_POLICY_BYTES, MatchAction, Operator,
     Policy,

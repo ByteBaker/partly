@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/dropdown.js" defer></script>
   <script src="/types.js" defer></script>
+  <script src="/tools.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -54,7 +55,7 @@
         <div id="flags"></div>
       </section>
       <section id="apps-screen" role="tabpanel" aria-labelledby="apps-tab" hidden>
-        <p class="usage-help small muted">Usage reports arrive in batches. Missing reports do not mean a key is unused. Reload to update.</p>
+        <div class="apps-tools"><p class="usage-help small muted">Usage reports arrive in batches. Missing reports do not mean a key is unused. Reload to update.</p><button type="button" id="configuration">Configuration</button></div>
         <div id="apps"></div>
         <p class="hint">API Keys can read feature flags and rules. Use the UI to make changes.</p>
       </section>
@@ -85,7 +86,7 @@
     <div class="dialog-heading"><div><h2 id="flag-dialog-title">Create a flag</h2><p id="flag-dialog-context" class="muted"></p></div><button type="button" id="close-flag" class="quiet" aria-label="Close flag dialog">✕</button></div>
     <form id="new-flag">
       <div class="dialog-content"><label for="flag-key">Flag key<input type="text" id="flag-key" name="key" placeholder="e.g. new_checkout" pattern="[a-z0-9_\-]{1,64}" maxlength="64" autocomplete="off" required></label><p class="small muted key-help">Lowercase letters, numbers, underscores, and hyphens. The key identifies this flag in your application.</p><div id="new-flag-editor"></div><p id="flag-dialog-error" class="notice error" role="alert" hidden></p></div>
-      <div class="dialog-actions"><button id="cancel-flag" type="button">Cancel</button><button class="primary" type="submit">Create flag</button></div>
+      <div class="dialog-actions"><button id="try-draft" type="button">Try context</button><button id="cancel-flag" type="button">Cancel</button><button class="primary" type="submit">Create flag</button></div>
     </form>
   </dialog>
   <dialog id="key-dialog" class="key-dialog" aria-labelledby="key-dialog-title" aria-describedby="key-dialog-context">

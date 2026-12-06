@@ -7,7 +7,7 @@ use crate::{
     store::Store,
     transport::{Transport, security},
 };
-use axum::{extract::DefaultBodyLimit, middleware};
+use axum::middleware;
 use hyper_util::rt::TokioTimer;
 use std::{
     net::{IpAddr, SocketAddr},
@@ -63,7 +63,6 @@ pub(crate) async fn serve(
             Arc::new(Semaphore::new(limits::MAX_REQUESTS)),
             limits::request,
         ))
-        .layer(DefaultBodyLimit::max(limits::MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(transport, security))
         .layer(middleware::from_fn(logging::request))
         .with_state(App::new(store));

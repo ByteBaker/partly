@@ -63,6 +63,22 @@ def test_server_build_uses_checkout_root_without_setup(checkout, tmp_path):
     ]
 
 
+@pytest.mark.parametrize("args", [(), ("--port", "9090", "--db", "local data.db")])
+def test_run_builds_and_starts_server_from_checkout_without_setup(checkout, tmp_path, args):
+    root, env = checkout
+    result = run_task(root, env, "run", "--", *args, cwd=tmp_path)
+    assert result.returncode == 0
+    assert Path(env["TASK_TRACE"]).read_text().splitlines() == [
+        str(root), "run", "--release", "--locked", "-p", "partly-server", "--", "serve",
+        *args,
+    ]
+
+
+def test_run_propagates_compiler_failure(checkout):
+    root, env = checkout
+    assert run_task(root, {**env, "BUILD_EXIT": "17"}, "run").returncode == 17
+
+
 @pytest.mark.parametrize("task", ["build", "test", "release:dry-run"])
 def test_failed_check_prevents_build_and_tests(checkout, task):
     root, env = checkout
@@ -84,6 +100,31 @@ def test_build_stops_on_first_compiler_failure(checkout):
     assert result.returncode == 17
     assert not (root / "target/wheels").exists()
     assert Path(env["TASK_TRACE"]).read_text().count("--locked") == 1
+
+
+def test_playground_build_preserves_previous_site_on_notice_or_compiler_failure(checkout, tmp_path):
+    root, env = checkout
+    bindgen = root / ".cache/playground-tools/bin/wasm-bindgen"
+    bindgen.parent.mkdir(parents=True)
+    bindgen.write_text('#!/bin/sh\nprintf "wasm-bindgen 0.2.129\\n"\n')
+    bindgen.chmod(0o755)
+    compiler = tmp_path / "bin/rustc"
+    compiler.write_text('#!/bin/sh\npwd\n')
+    compiler.chmod(0o755)
+    previous = root / ".cache/playground-dist/index.html"
+    previous.parent.mkdir()
+    previous.write_text("previous build")
+    bundled = root / "sdk/python/RUST_STDLIB_NOTICES.html"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("compiler notices")
+    installed = root / "share/doc/rust/COPYRIGHT-library.html"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("different notices")
+    assert run_task(root, env, "playground:build").returncode != 0
+    assert not Path(env["TASK_TRACE"]).exists()
+    installed.write_text(bundled.read_text())
+    assert run_task(root, {**env, "BUILD_EXIT": "17"}, "playground:build").returncode == 17
+    assert previous.read_text() == "previous build"
 
 
 def test_unavailable_python_does_not_remove_previous_wheel(checkout):

@@ -426,17 +426,11 @@ func (c *Client) Evaluate(flag string, context map[string]any) (Decision, error)
 
 // Resolve evaluates a built-in kind, or a named type with an exact expectedType.
 func (c *Client) Resolve(flag string, context map[string]any, kind, expectedType string) (Resolution, error) {
-	c.mu.RLock()
-	if c.revoked {
-		c.mu.RUnlock()
-		return Resolution{}, ErrKeyRevoked
+	policy, err := c.evaluationSnapshot()
+	if err != nil {
+		return Resolution{}, err
 	}
-	policy := c.policy
-	c.mu.RUnlock()
-	if policy == nil {
-		return Resolution{}, ErrPolicyNotReady
-	}
-	decision, err := policy.resolve(flag, context, kind, expectedType)
+	decision, err := policy.resolve(flag, context, kind, expectedType, nil)
 	if !errors.Is(err, ErrFlagNotFound) {
 		c.mu.Lock()
 		if !c.closed && !c.revoked && (c.policy == policy || (c.policy != nil && c.policy.hasFlag(flag))) {
@@ -446,6 +440,32 @@ func (c *Client) Resolve(flag string, context map[string]any, kind, expectedType
 	}
 	return decision, err
 }
+
+// Explain returns the value and its rollout details without recording usage.
+func (c *Client) Explain(flag string, context map[string]any) (Explanation, error) {
+	policy, err := c.evaluationSnapshot()
+	if err != nil {
+		return Explanation{}, err
+	}
+	var explanation Explanation
+	if _, err := policy.resolve(flag, context, "", "", &explanation); err != nil {
+		return Explanation{}, err
+	}
+	return explanation, nil
+}
+
+func (c *Client) evaluationSnapshot() (*snapshot, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.revoked {
+		return nil, ErrKeyRevoked
+	}
+	if c.policy == nil {
+		return nil, ErrPolicyNotReady
+	}
+	return c.policy, nil
+}
+
 func (c *Client) LastRefreshError() error {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -454,15 +474,11 @@ func (c *Client) LastRefreshError() error {
 
 // HasFlag checks the loaded policy without evaluating context. Unavailable policies return an error.
 func (c *Client) HasFlag(flag string) (bool, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.revoked {
-		return false, ErrKeyRevoked
+	policy, err := c.evaluationSnapshot()
+	if err != nil {
+		return false, err
 	}
-	if c.policy == nil {
-		return false, ErrPolicyNotReady
-	}
-	return c.policy.hasFlag(flag), nil
+	return policy.hasFlag(flag), nil
 }
 
 func (c *Client) Close(ctx context.Context) error {

@@ -42,17 +42,13 @@ pub async fn request(request: Request<Body>, next: Next) -> Response {
         Method::TRACE => "TRACE",
         _ => "OTHER",
     };
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|path| path.as_str().to_owned())
-        .unwrap_or_else(|| "<unmatched>".into());
+    let route = request.extensions().get::<MatchedPath>().cloned();
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|peer| peer.0.ip().to_canonical().to_string())
-        .unwrap_or_else(|| "unknown".into());
+        .map(|peer| tracing::field::display(peer.0.ip().to_canonical()));
     let response = next.run(request).await;
+    let route = route.as_ref().map_or("<unmatched>", MatchedPath::as_str);
     let code = response.status();
     let status = code.as_u16();
     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -73,6 +69,8 @@ pub async fn request(request: Request<Body>, next: Next) -> Response {
     } else if code.is_success()
         && route.starts_with("/api/")
         && route != "/api/usage"
+        && route != "/api/environments/{env}/simulate"
+        && route != "/api/environments/{env}/config/preview"
         && !matches!(method, "GET" | "HEAD" | "OPTIONS")
     {
         tracing::info!(target: "partly", method, route, peer, status, elapsed_ms, "Request completed");

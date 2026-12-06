@@ -14,6 +14,7 @@ mod dropdowns;
 mod forms;
 mod layout;
 mod navigation;
+mod tools;
 mod type_deletion;
 mod types;
 mod usage;

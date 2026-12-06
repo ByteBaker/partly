@@ -6,7 +6,7 @@ Source modules separate shared types (`models.rs`), configuration (`builder.rs`)
 
 ## Use a release archive
 
-Requires Rust 1.89.0+. Archives will be published on [GitHub Releases](https://github.com/ByteBaker/partly/releases). Once available, extract the single `partly-rust` `.crate` archive into `third_party`, then use:
+Requires Rust 1.89.0+. Download the single `partly-rust` `.crate` archive from [GitHub Releases](https://github.com/ByteBaker/partly/releases), extract it into `third_party`, then use:
 
 ```toml
 [dependencies]
@@ -66,6 +66,12 @@ A confirmed revoked-key response clears policy and ETag, stops polling, and make
 Enable the `openfeature` Cargo feature to use `partly::openfeature::PartlyProvider` with the official `open-feature` crate. Initialize an `Arc<Client>` once before registering the provider. Registration makes no network requests; evaluations use the same local policy.
 
 The upstream Rust SDK returns `Result` instead of accepting caller defaults. It also lacks provider events and a dedicated fatal-error code, so full specification conformance is not claimed. Keep the native client for refresh and close it at shutdown. See the [integration guide](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#rust) and [tested compatibility](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#coverage-and-limits).
+
+## Explain a decision
+
+The native Partly method `client.explain(key, &context)` returns the same typed value, variant and optional named type as normal resolution. Inspect `report.result` and `report.rollout`. It uses the current local policy and records no flag usage.
+
+A percentage trace shows the subject’s bucket (0–9999) and the exclusive threshold. For custom rules, each condition and group shows whether it matched, in dashboard order. The action says whether matching groups select or reject the flag’s selected value. Each condition includes its key, operator and configured operand in JSON notation. For example, the string operand `"pro"` includes its quotes, while the number `9007199254740993` keeps all its digits. Supplied context values stay out of the trace. Missing context, wrong types and unknown flags return the usual errors.
 
 ## Flag usage reporting
 

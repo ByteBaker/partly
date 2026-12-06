@@ -12,6 +12,12 @@ pub(super) async fn contract(language: &str) -> Result {
         json!({"secret":"invalid-key","environment":"development","application_id":"app_test"});
     driver.build(&server, &invalid, 3600.0, true).await?;
     assert_eq!(
+        driver
+            .call("explain", json!({"flag":"always","context":{}}))
+            .await?,
+        json!({"error":"policy_not_ready"})
+    );
+    assert_eq!(
         driver.evaluate("always", json!({})).await?,
         json!({"error":"policy_not_ready"})
     );
@@ -79,6 +85,36 @@ pub(super) async fn contract(language: &str) -> Result {
     driver.build(&server, &key, 3600.0, true).await?;
     driver.simple("init", json!({"ok":true})).await?;
     driver.simple("init", json!({"ok":true})).await?;
+    assert_eq!(
+        driver
+            .call(
+                "explain",
+                json!({"flag":"checkout","context":{"id":"user-42"}})
+            )
+            .await?,
+        json!({"result":{"value":false,"kind":"boolean","variant":"disabled"},
+            "rollout":{"mode":"percentage","bucket":9426,"threshold":5000}})
+    );
+    let trace = driver
+        .call(
+            "explain",
+            json!({"flag":"unsigned_max","context":{"value":0}}),
+        )
+        .await?;
+    assert_eq!(
+        trace["rollout"]["groups"][0]["conditions"][0]["expected"],
+        u64::MAX.to_string()
+    );
+    assert_eq!(
+        driver
+            .call("explain", json!({"flag":"missing","context":{}}))
+            .await?,
+        json!({"error":"flag_not_found"})
+    );
+    assert_eq!(
+        driver.call("explain", json!({"flag":"groups","context":{"plan":"pro","age":21,"beta":"private-context-value"}})).await?,
+        type_error("groups", "beta", json!("is"), "boolean", "string")
+    );
     for (flag, decision) in [("always", "enabled"), ("never", "disabled")] {
         assert_eq!(
             driver.evaluate(flag, json!({})).await?,

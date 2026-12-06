@@ -65,6 +65,8 @@ async function finishReport(completed, index) {
 test("usage is lazy, distinct, scoped, and includes disabled and context failures", async t => {
   const { client, state, requests, completed } = await fixture(t);
   assert.equal(client.hasFlag("f1"), true);
+  assert.deepEqual(client.explain("f1"), { result: { kind: "boolean", variant: "enabled", value: true }, rollout: { mode: "enabled" } });
+  assert.throws(() => client.explain("f1", { bad: [] }), InvalidContextError);
   assert.throws(() => client.evaluate("missing"), FlagNotFoundError);
   assert.equal(client.evaluate("off"), Decision.DISABLED);
   assert.throws(() => client.evaluate("context"), InvalidContextError);

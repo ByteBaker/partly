@@ -93,7 +93,10 @@ async fn authentication_scopes_and_conditional_policy() -> Result {
         .send()
         .await?;
     let etag = first.headers()["etag"].clone();
-    let body = status(first, 200).await?;
+    assert_eq!(first.status(), 200);
+    let body = first.bytes().await?;
+    assert_eq!(etag.to_str()?, format!("\"{:x}\"", Sha256::digest(&body)));
+    let body: serde_json::Value = serde_json::from_slice(&body)?;
     assert_eq!(body["environment"], "development");
     assert_eq!(body["flags"]["new_checkout"]["percentage"], 30);
     for step in 0..3 {
@@ -118,7 +121,14 @@ async fn authentication_scopes_and_conditional_policy() -> Result {
         let response = sdk
             .request(Method::GET, "/api/policy")
             .headers(policy_headers(&dev))
-            .header("If-None-Match", &etag)
+            .header(
+                "If-None-Match",
+                match step {
+                    0 => format!("\"older\", W/{}", etag.to_str()?),
+                    1 => "*".to_owned(),
+                    _ => etag.to_str()?.to_owned(),
+                },
+            )
             .send()
             .await?;
         assert_eq!(response.status(), 304);
@@ -150,18 +160,41 @@ async fn authentication_scopes_and_conditional_policy() -> Result {
         .await?["environment"],
         "production"
     );
+    let current_etag = updated.headers()["etag"].clone();
+    let rotating = admin.key("development").await?;
+    let mut wrong_scope = policy_headers(&dev);
+    wrong_scope.insert(
+        "X-Partly-Application",
+        text(&prod["application_id"]).parse()?,
+    );
+    status(
+        sdk.request(Method::GET, "/api/policy")
+            .headers(wrong_scope)
+            .header("If-None-Match", "*")
+            .send()
+            .await?,
+        401,
+    )
+    .await?;
     admin
         .delete(&format!("/api/keys/{}", text(&dev["id"])), 204)
         .await?;
-    assert_eq!(
-        sdk.request(Method::GET, "/api/policy")
-            .headers(policy_headers(&dev))
-            .header("If-None-Match", etag)
-            .send()
-            .await?
-            .status(),
-        401
-    );
+    let revoked = sdk
+        .request(Method::GET, "/api/policy")
+        .headers(policy_headers(&dev))
+        .header("If-None-Match", &current_etag)
+        .send()
+        .await?;
+    assert_eq!(revoked.headers()["x-partly-error"], "key_revoked");
+    status(revoked, 401).await?;
+    let live = sdk
+        .request(Method::GET, "/api/policy")
+        .headers(policy_headers(&rotating))
+        .header("If-None-Match", &current_etag)
+        .send()
+        .await?;
+    assert_eq!(live.status(), 304);
+    assert!(live.bytes().await?.is_empty());
     admin
         .put(
             "/api/environments/development/flags/INVALID",

@@ -56,6 +56,8 @@ async def main():
                 elif op == "evaluate":
                     decision = client.evaluate(command["flag"], context=command["context"])
                     result = {"decision": {Decision.ENABLED: "enabled", Decision.DISABLED: "disabled"}[decision]}
+                elif op == "explain":
+                    result = client.explain(command["flag"], context=command["context"])
                 elif op == "resolve":
                     result = client.resolve(command["flag"], command["kind"], context=command["context"], expected_type=command.get("expected_type"))
                     if command["kind"] == "named":

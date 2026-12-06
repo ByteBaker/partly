@@ -72,12 +72,13 @@ impl ToSchema for SavedFlag {
 
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    info(title = "Partly HTTP API", description = "Dashboard administration and SDK policy/usage transport. Evaluation runs locally in SDKs. JSON request bodies are limited to 16 KiB; policies to 1 MiB. Sessions expire after 12 hours or server restart. Cross-site API requests are rejected; HTTPS adds Secure to session cookies. Host and Origin checks use the actual listener, never forwarded headers."),
+    info(title = "Partly HTTP API", description = "Dashboard administration and SDK policy/usage transport. Evaluation runs locally in SDKs; the dashboard simulator is read-only. JSON request bodies are limited to 16 KiB, except simulation (32 KiB) and configuration import/preview (2 MiB); policies to 1 MiB. Sessions expire after 12 hours or server restart. Cross-site API requests are rejected; HTTPS adds Secure to session cookies. Host and Origin checks use the actual listener, never forwarded headers."),
     components(schemas(ErrorBody, partly::evaluator::Condition)),
     tags(
         (name = "Session", description = "Setup and dashboard authentication"),
         (name = "Types", description = "Immutable named result schemas. Viewer reads; Manager or higher creates and deletes unused types."),
         (name = "Flags", description = "Viewer reads; Editor or higher writes"),
+        (name = "Configuration", description = "Portable environment configuration. Viewer exports; Manager previews and imports. Credentials and runtime history are excluded."),
         (name = "Applications", description = "Viewer reads; Manager or higher writes. Key secrets are returned only at issuance."),
         (name = "Users", description = "Instance administrator only"),
         (name = "Audits", description = "Environment-scoped, read-only history; Viewer or higher"),
@@ -107,9 +108,15 @@ pub(super) fn finish(document: &mut OpenApi) {
         ] {
             let Some(operation) = operation else { continue };
             let sdk = path == "/api/policy" || path == "/api/usage";
+            let body_limit = match path.as_str() {
+                "/api/environments/{env}/config/preview"
+                | "/api/environments/{env}/config/import" => "Request body exceeds 2 MiB",
+                "/api/environments/{env}/simulate" => "Request body exceeds 32 KiB",
+                _ => "Request body exceeds 16 KiB",
+            };
             for (status, description) in [
                 ("408", "Request body did not finish within 10 seconds"),
-                ("413", "Request body exceeds 16 KiB"),
+                ("413", body_limit),
                 ("503", "Too many active requests; Retry-After: 1"),
             ] {
                 let mut response = ResponseBuilder::new()

@@ -117,6 +117,10 @@ async fn lifecycle_errors_do_not_need_a_policy() {
         client.evaluate("flag", &Context::new()),
         Err(Error::PolicyNotReady)
     ));
+    assert!(matches!(
+        client.explain("flag", &Context::new()),
+        Err(Error::PolicyNotReady)
+    ));
     assert!(matches!(client.refresh().await, Err(Error::PolicyNotReady)));
     client.close().await.unwrap();
     client.close().await.unwrap();

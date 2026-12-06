@@ -71,6 +71,12 @@ async fn execute(client: &mut Option<Client>, command: Value) -> Result<Value, E
                 Decision::Disabled => "disabled",
             }}));
         }
+        "explain" => {
+            let context = serde_json::from_value(command["context"].clone()).unwrap();
+            return Ok(json!(
+                client.explain(command["flag"].as_str().unwrap(), &context)?
+            ));
+        }
         "resolve" => {
             let context = serde_json::from_value(command["context"].clone()).unwrap();
             return Ok(serde_json::to_value(client.resolve(

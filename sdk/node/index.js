@@ -339,15 +339,17 @@ class Client {
   evaluateFloat(flag, context = {}) { return this.resolve(flag, "float", context).value; }
   evaluateObject(flag, context = {}) { return this.resolve(flag, "object", context).value; }
   evaluateNamed(flag, expectedType, context = {}) { return this.resolve(flag, "named", context, expectedType).value; }
-  resolve(flag, kind, context = {}, expectedType = null) {
+  explain(flag, context = {}) { return this.#evaluate(flag, null, context, null, true); }
+  resolve(flag, kind, context = {}, expectedType = null) { return this.#evaluate(flag, kind, context, expectedType, false); }
+  #evaluate(flag, kind, context, expectedType, explain) {
     if (this.#revoked) throw new KeyRevokedError("API Key revoked; build a new client with a valid key");
     if (!this.#snapshot) throw new PolicyNotReadyError("Await init first");
     if (typeof flag !== "string") throw new TypeError("Flag key must be a string");
     if (!this.#snapshot.containsFlag(flag)) {
       throw Object.assign(new FlagNotFoundError(`Flag '${flag}' is not defined in the loaded policy`), { flag_key: flag });
     }
-    this.#recordUsage(flag);
-    if (typeof kind !== "string" || (expectedType !== null && typeof expectedType !== "string")) throw new TypeError("Supply a result kind and an optional expected type name");
+    if (!explain) this.#recordUsage(flag);
+    if (!explain && (typeof kind !== "string" || (expectedType !== null && typeof expectedType !== "string"))) throw new TypeError("Supply a result kind and an optional expected type name");
     if (context === null || typeof context !== "object" || Object.getOwnPropertySymbols(context).length ||
         ![Object.prototype, null].includes(Object.getPrototypeOf(context))) {
       throw new InvalidContextError("Context must be a flat object");
@@ -362,6 +364,7 @@ class Client {
         ? value : Array.isArray(value) ? Object.setPrototypeOf([], null) : Object.create(null);
     }
     const request = Object.assign(Object.create(null), { flag, kind, expected_type: expectedType, context: values });
+    if (explain) request.explain = true;
     const result = JSON.parse(this.#snapshot.evaluate(JSON.stringify(request)));
     if (result.error) {
       const ErrorType = evaluationErrors[result.error];
@@ -369,8 +372,9 @@ class Client {
       const { error: _, message, ...details } = result;
       throw Object.assign(new ErrorType(message), details);
     }
-    const valueType = { boolean: "boolean", string: "string", integer: "number", float: "number", object: "object" }[result.kind];
-    if (!valueType || result.value === null || typeof result.value !== valueType || Array.isArray(result.value)) throw new InvalidPolicyError("Invalid native result");
+    const resolution = explain ? result.result : result;
+    const valueType = { boolean: "boolean", string: "string", integer: "number", float: "number", object: "object" }[resolution.kind];
+    if (!valueType || resolution.value === null || typeof resolution.value !== valueType || Array.isArray(resolution.value)) throw new InvalidPolicyError("Invalid native result");
     return result;
   }
   async close() {

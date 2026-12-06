@@ -55,6 +55,8 @@ test("concurrent init, native errors, and close during a download", async () => 
     assert.equal(client.evaluate("flag", { age: 21 }), Decision.ENABLED);
     await client.close();
     await rejected;
+    assert.deepEqual(client.explain("flag", { age: 21 }).rollout, { mode: "custom", action: "enable",
+      groups: [{ matched: true, conditions: [{ k: "age", op: "ge", expected: "18", matched: true }] }] });
     assert.equal(client.evaluate("flag", { age: 21 }), Decision.ENABLED);
     await client.close();
   } finally {

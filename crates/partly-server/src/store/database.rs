@@ -62,7 +62,7 @@ impl Store {
                 let integrity: String =
                     connection.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
                 let version: u32 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-                if integrity != "ok" || version != 1 {
+                if integrity != "ok" || version != 0 {
                     return Err(ApiError::internal(
                         "Existing database is invalid or has an unsupported schema",
                     ));
@@ -118,6 +118,7 @@ impl Store {
             connection,
             sessions: HashMap::new(),
             lock,
+            policy_reads: Default::default(),
             policies: Default::default(),
         };
         if let Some(connection) = &store.connection {
@@ -168,7 +169,7 @@ impl Store {
                 Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
             connection.execute_batch("PRAGMA foreign_keys = ON;")?;
             let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/001_initial.sql"))?;
+            transaction.execute_batch(include_str!("../../migrations/000_initial.sql"))?;
             transaction.execute(
                 "INSERT INTO users (id, username, password_hash, is_admin) VALUES (1, ?1, ?2, 1)",
                 params![username, hash],

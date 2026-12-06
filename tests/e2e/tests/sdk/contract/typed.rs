@@ -154,6 +154,25 @@ pub(super) async fn contract(language: &str) -> Result {
         driver.simple("refresh", json!({"updated":true})).await?;
         server.stop().await?;
         assert!(driver.call("refresh", json!({})).await?["error"].is_string());
+        if !of {
+            let trace = driver
+                .call(
+                    "explain",
+                    json!({"flag":"settings","context":{"age":17,"private":"hidden-value"}}),
+                )
+                .await?;
+            assert_value(
+                &trace["result"],
+                &json!({"value":fixture["flags"]["settings"]["other"],
+                "kind":"object","variant":"other","named_type":"Settings"}),
+            );
+            assert_eq!(
+                trace["rollout"],
+                json!({"mode":"custom","action":"enable","groups":[
+                {"matched":false,"conditions":[{"k":"age","op":"ge","expected":"18","matched":false}]}]})
+            );
+            assert!(!trace.to_string().contains("hidden-value"));
+        }
         assert_eq!(
             driver
                 .call(
@@ -170,6 +189,14 @@ pub(super) async fn contract(language: &str) -> Result {
             .delete(&format!("/api/keys/{}", text(&key["id"])), 204)
             .await?;
         assert!(driver.call("refresh", json!({})).await?["error"].is_string());
+        if !of {
+            assert_eq!(
+                driver
+                    .call("explain", json!({"flag":"text","context":{}}))
+                    .await?,
+                json!({"error":"key_revoked"})
+            );
+        }
         assert_eq!(
             driver
                 .call(

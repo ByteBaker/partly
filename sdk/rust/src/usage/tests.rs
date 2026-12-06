@@ -198,6 +198,17 @@ impl Server {
 #[tokio::test]
 async fn lazy_known_failures_deduplicate_and_off_thread_evaluation_reports() {
     let mut server = client(1).await;
+    assert_eq!(
+        server
+            .client
+            .explain("flag_000", &Context::new())
+            .unwrap()
+            .result
+            .value,
+        false
+    );
+    assert!(server.client.explain("context", &Context::new()).is_err());
+    assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
     for _ in 0..10 {
         assert_eq!(
             server.client.evaluate("flag_000", &Context::new()).unwrap(),
@@ -421,6 +432,10 @@ async fn reporting_revocation_wins_over_a_concurrent_refresh() {
             server.client.evaluate("flag_000", &Context::new()),
             Err(Error::KeyRevoked)
         ));
+        assert!(matches!(
+            server.client.explain("flag_000", &Context::new()),
+            Err(Error::KeyRevoked)
+        ));
         assert!(matches!(server.client.init().await, Err(Error::KeyRevoked)));
         assert!(server.client.inner.accepted.read().unwrap().is_none());
         assert!(server.client.inner.usage.lock().unwrap().pending.is_empty());
@@ -444,6 +459,15 @@ async fn close_cancels_reporting_without_flushing_and_keeps_cached_evaluation() 
         .unwrap()
         .unwrap();
     drop(report);
+    assert_eq!(
+        server
+            .client
+            .explain("flag_000", &Context::new())
+            .unwrap()
+            .result
+            .variant,
+        "disabled"
+    );
     assert_eq!(
         server.client.evaluate("flag_000", &Context::new()).unwrap(),
         Decision::Disabled

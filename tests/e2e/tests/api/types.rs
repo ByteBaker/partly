@@ -186,7 +186,7 @@ async fn named_types_are_scoped_immutable_and_audited_with_atomic_validation() -
         server
             .database()?
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-        1
+        0
     );
     Ok(())
 }

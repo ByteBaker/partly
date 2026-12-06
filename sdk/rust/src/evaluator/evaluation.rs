@@ -1,7 +1,10 @@
 // Copyright 2026 ByteBaker
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::evaluator::{Context, Decision, EvaluationError, Flag, MatchAction, Policy, value_type};
+use crate::evaluator::{
+    ConditionExplanation, Context, Decision, EvaluationError, Flag, GroupExplanation, MatchAction,
+    Policy, RolloutExplanation, value_type,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -15,7 +18,7 @@ impl Policy {
             self.resolve(key, context, "boolean", None)?;
             unreachable!("Typed flags cannot return Boolean decisions");
         }
-        Ok(if flag.select(key, context)? {
+        Ok(if flag.select(key, context, None)? {
             Decision::Enabled
         } else {
             Decision::Disabled
@@ -24,7 +27,12 @@ impl Policy {
 }
 
 impl Flag {
-    pub(crate) fn select(&self, key: &str, context: &Context) -> Result<bool, EvaluationError> {
+    pub(crate) fn select(
+        &self,
+        key: &str,
+        context: &Context,
+        trace: Option<&mut RolloutExplanation>,
+    ) -> Result<bool, EvaluationError> {
         let flag = self;
         // Validate every required field before matching: an early match must not hide an error.
         match flag {
@@ -64,22 +72,60 @@ impl Flag {
                 });
             }
         }
-        let enabled = match flag {
-            Flag::Enabled {} => true,
-            Flag::Disabled {} => false,
+        let (enabled, explanation) = match flag {
+            Flag::Enabled {} => (true, RolloutExplanation::Enabled),
+            Flag::Disabled {} => (false, RolloutExplanation::Disabled),
             Flag::Percentage { percentage } => {
-                bucket(key, context["id"].as_str().unwrap()) < u32::from(*percentage) * 100
+                let bucket = bucket(key, context["id"].as_str().unwrap());
+                let threshold = u32::from(*percentage) * 100;
+                (
+                    bucket < threshold,
+                    RolloutExplanation::Percentage { bucket, threshold },
+                )
             }
             Flag::Typed { .. } => unreachable!("Typed rollouts are validated before evaluation"),
             Flag::Custom { action, groups } => {
-                let matched = groups.iter().any(|group| {
-                    group
-                        .iter()
-                        .all(|condition| condition.matches(&context[&condition.k]))
-                });
-                matched == matches!(action, MatchAction::Enable)
+                let mut any = false;
+                let mut group_results = Vec::new();
+                for group in groups {
+                    let mut all = true;
+                    let mut conditions = Vec::new();
+                    for condition in group {
+                        let matched = condition.matches(&context[&condition.k]);
+                        all &= matched;
+                        if trace.is_some() {
+                            conditions.push(ConditionExplanation {
+                                k: condition.k.clone(),
+                                op: condition.op,
+                                expected: condition.v.to_string(),
+                                matched,
+                            });
+                        } else if !all {
+                            break;
+                        }
+                    }
+                    any |= all;
+                    if trace.is_some() {
+                        group_results.push(GroupExplanation {
+                            matched: all,
+                            conditions,
+                        });
+                    } else if any {
+                        break;
+                    }
+                }
+                (
+                    any == matches!(action, MatchAction::Enable),
+                    RolloutExplanation::Custom {
+                        action: *action,
+                        groups: group_results,
+                    },
+                )
             }
         };
+        if let Some(trace) = trace {
+            *trace = explanation;
+        }
         Ok(enabled)
     }
 }

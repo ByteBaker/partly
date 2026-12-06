@@ -4,18 +4,16 @@
 use crate::{ApiError, api, state::App, store};
 use axum::{
     Json,
-    extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{Request, State},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use sha2::{Digest, Sha256};
 
-fn bearer_key(headers: &HeaderMap) -> Result<String, ApiError> {
+fn bearer_key(headers: &HeaderMap) -> Result<&str, ApiError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::to_owned)
         .ok_or_else(ApiError::unauthorized)
 }
 
@@ -37,7 +35,7 @@ pub(crate) async fn report_usage(
     headers: HeaderMap,
     input: Result<Json<store::UsageInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let key = bearer_key(&headers)?;
+    let key = bearer_key(&headers)?.to_owned();
     let Json(input) = input.map_err(|error| {
         ApiError(
             if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -81,39 +79,38 @@ pub(crate) async fn report_usage(
         (status = 401, description = "Invalid key/scope, or confirmed revocation with code key_revoked and X-Partly-Error header", body = api::ErrorBody, headers(("X-Partly-Error" = String, description = "key_revoked only for confirmed revocation")))
     )
 )]
-pub(crate) async fn policy(
-    State(app): State<App>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    let key = bearer_key(&headers)?;
-    app.run(move |s| {
-        let env = headers
-            .get("x-partly-environment")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        let application = headers
-            .get("x-partly-application")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        let body = serde_json::to_vec(&s.app_policy(&key, env, application)?)
-            .map_err(|_| ApiError::internal("Cannot encode policy"))?;
-        let etag = format!("\"{:x}\"", Sha256::digest(&body));
-        let matches = headers
-            .get(header::IF_NONE_MATCH)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| {
-                v.split(',')
-                    .any(|v| v.trim().trim_start_matches("W/") == etag || v.trim() == "*")
-            });
-        let mut response = if matches {
-            StatusCode::NOT_MODIFIED.into_response()
-        } else {
-            ([(header::CONTENT_TYPE, "application/json")], body).into_response()
-        };
-        response
-            .headers_mut()
-            .insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
-        Ok(response)
-    })
-    .await
+pub(crate) async fn policy(State(app): State<App>, request: Request) -> Result<Response, ApiError> {
+    let headers = request.into_parts().0.headers;
+    let digest = store::key_digest(bearer_key(&headers)?);
+    let env = headers
+        .get("x-partly-environment")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let application = headers
+        .get("x-partly-application")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let policy = match app.policy_reads.lookup(&digest, env, application) {
+        Some(cached) => cached,
+        None => {
+            let (env, application) = (env.to_owned(), application.to_owned());
+            app.run(move |s| s.app_policy(&digest, &env, &application))
+                .await?
+        }
+    };
+    let matches = headers.get(header::IF_NONE_MATCH).is_some_and(|value| {
+        value == policy.etag
+            || value.to_str().ok().is_some_and(|list| {
+                list.split(',')
+                    .map(str::trim)
+                    .any(|tag| tag == "*" || tag.trim_start_matches("W/") == policy.etag)
+            })
+    });
+    let mut response = if matches {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        ([(header::CONTENT_TYPE, "application/json")], policy.body).into_response()
+    };
+    response.headers_mut().insert(header::ETAG, policy.etag);
+    Ok(response)
 }

@@ -50,6 +50,29 @@ async fn idle_deadline_tracks_progress_without_limiting_connection_lifetime() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn extended_idle_deadline_wakes_a_pending_read_without_more_io() {
+    let (mut stream, mut peer) = timed_stream();
+    peer.write_all(&[b'x'; PROTOCOL_PREFIX_BYTES])
+        .await
+        .unwrap();
+    stream
+        .read_exact(&mut [0; PROTOCOL_PREFIX_BYTES])
+        .await
+        .unwrap();
+    let pending = tokio::spawn(async move { stream.read_u8().await });
+    tokio::task::yield_now().await;
+    tokio::time::advance(PROTOCOL_DEADLINE).await;
+    tokio::task::yield_now().await;
+    assert!(!pending.is_finished());
+    tokio::time::advance(IDLE_DEADLINE - PROTOCOL_DEADLINE).await;
+    assert_eq!(
+        pending.await.unwrap().unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    drop(peer);
+}
+
 async fn stream() -> (TcpStream, TcpStream) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let peer = TcpStream::connect(listener.local_addr().unwrap())

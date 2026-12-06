@@ -69,6 +69,6 @@ Older SDKs reject v2. Upgrade before assigning typed flags: an old client fails 
 
 Refresh replaces policy and ETag only after complete validation. Returned records cannot mutate the cached policy. Ordinary failures retain it; confirmed key revocation clears it. Usage reports contain only distinct known flag names, including failed type checks, never result values or context.
 
-SQLite remains at development schema v1, with no migration. Older incompatible development databases need a fresh path; Partly rejects and preserves the existing file. Back it up before changing versions.
+SQLite remains at development schema V0, with no migration. Older incompatible development databases need a fresh path; Partly rejects and preserves the existing file. Back it up before changing versions.
 
 Arrays, optional fields, nested records, generated application models, and weighted multivariate experiments are outside this scope.

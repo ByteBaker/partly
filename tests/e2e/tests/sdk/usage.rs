@@ -54,6 +54,12 @@ async fn reports(language: &str, openfeature: bool) -> Result {
     driver.simple("init", json!({"ok":true})).await?;
     let usage_path = "/api/environments/development/usage";
     assert_eq!(admin.get(usage_path).await?["usage"], json!([]));
+    if !openfeature {
+        let trace = driver
+            .call("explain", json!({"flag": names[128], "context": {}}))
+            .await?;
+        assert_eq!(trace["result"]["value"], true);
+    }
     for _ in 0..140 {
         driver.evaluate(&names[0], json!({})).await?;
     }
@@ -112,7 +118,7 @@ async fn reports(language: &str, openfeature: bool) -> Result {
             .as_array()
             .unwrap()
             .iter()
-            .all(|row| row["api_key_id"] == app["keys"][0]["id"])
+            .all(|row| row["api_key_id"] == app["keys"][0]["id"] && row["flag_key"] != names[128])
     );
     driver.evaluate(&names[128], json!({})).await?;
     driver.simple("close", json!({"ok":true})).await?;

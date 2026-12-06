@@ -62,6 +62,18 @@ impl Store {
         let mut types = Self::read_types(&tx, env)?;
         types.insert(name.into(), definition.clone());
         validate_types(&types).map_err(ApiError::bad)?;
+        Self::insert_type(&tx, actor, env, name, definition)?;
+        self.policy_reads.commit(tx, true)?;
+        Ok(())
+    }
+
+    pub(super) fn insert_type(
+        tx: &Connection,
+        actor: &str,
+        env: &str,
+        name: &str,
+        definition: &TypeDefinition,
+    ) -> Result<(), ApiError> {
         tx.execute(
             "INSERT INTO result_types (environment, name, definition) VALUES (?1, ?2, ?3)",
             params![
@@ -72,7 +84,7 @@ impl Store {
             ],
         )?;
         audit(
-            &tx,
+            tx,
             (actor, env),
             "created",
             "type",
@@ -80,7 +92,6 @@ impl Store {
             name,
             json!({"after": definition}),
         )?;
-        tx.commit()?;
         Ok(())
     }
 
@@ -117,7 +128,7 @@ impl Store {
             name,
             json!({"before": definition}),
         )?;
-        tx.commit()?;
+        self.policy_reads.commit(tx, true)?;
         Ok(())
     }
 }

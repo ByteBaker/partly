@@ -99,7 +99,7 @@ func (s *snapshot) hasFlag(flag string) bool {
 	return exists != 0
 }
 
-func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedType string) (Resolution, error) {
+func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedType string, explanation *Explanation) (Resolution, error) {
 	if !s.hasFlag(flag) {
 		return Resolution{}, &Error{Kind: ErrFlagNotFound, Message: "Flag is not defined in the loaded policy", FlagKey: flag}
 	}
@@ -134,7 +134,11 @@ func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedTy
 		}
 		values[k] = v
 	}
-	data, err := json.Marshal(map[string]any{"flag": flag, "context": values, "kind": kind, "expected_type": expectedType})
+	request := map[string]any{"flag": flag, "context": values, "kind": kind, "expected_type": expectedType}
+	if explanation != nil {
+		request["explain"] = true
+	}
+	data, err := json.Marshal(request)
 	if err != nil {
 		return Resolution{}, &Error{Kind: ErrInvalidContext, Message: "Context contains an invalid number"}
 	}
@@ -143,6 +147,7 @@ func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedTy
 	defer C.partly_string_free(raw)
 	var result struct {
 		Resolution
+		*Explanation
 		Code         string `json:"error"`
 		Message      string `json:"message"`
 		FlagKey      string `json:"flag_key"`
@@ -151,6 +156,7 @@ func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedTy
 		ExpectedType string `json:"expected_type"`
 		ActualType   string `json:"actual_type"`
 	}
+	result.Explanation = explanation
 	decoder := json.NewDecoder(strings.NewReader(C.GoString(raw)))
 	decoder.UseNumber()
 	if err := decoder.Decode(&result); err != nil {
@@ -170,28 +176,32 @@ func (s *snapshot) resolve(flag string, context map[string]any, kind, expectedTy
 		}
 		return Resolution{}, &Error{kind, result.Message, result.FlagKey, result.K, result.Op, result.ExpectedType, result.ActualType}
 	}
-	result.Value = resultNumbers(result.Value)
+	resolution := &result.Resolution
+	if explanation != nil {
+		resolution = &explanation.Result
+	}
+	resolution.Value = resultNumbers(resolution.Value)
 	valid := false
-	switch result.Kind {
+	switch resolution.Kind {
 	case "boolean":
-		_, valid = result.Value.(bool)
+		_, valid = resolution.Value.(bool)
 	case "string":
-		_, valid = result.Value.(string)
+		_, valid = resolution.Value.(string)
 	case "integer":
-		_, valid = result.Value.(int64)
+		_, valid = resolution.Value.(int64)
 	case "float":
-		_, valid = result.Value.(float64)
+		_, valid = resolution.Value.(float64)
 	case "object":
-		_, valid = result.Value.(map[string]any)
+		_, valid = resolution.Value.(map[string]any)
 	}
 	if !valid {
 		return Resolution{}, &Error{Kind: ErrInvalidPolicy, Message: "Invalid native result"}
 	}
-	return result.Resolution, nil
+	return *resolution, nil
 }
 
 func (s *snapshot) evaluate(flag string, context map[string]any) (Decision, error) {
-	result, err := s.resolve(flag, context, "boolean", "")
+	result, err := s.resolve(flag, context, "boolean", "", nil)
 	if err != nil {
 		return "", err
 	}

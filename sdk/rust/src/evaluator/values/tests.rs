@@ -9,6 +9,7 @@ fn document() -> Value {
     "types":{"Layout":{"kind":"enum","values":["compact","wide"]},"Settings":{"kind":"record","fields":{"layout":"Layout","retries":"integer","help":"boolean"}}},
     "flags":{
         "old":{"mode":"enabled"},
+        "layout":{"mode":"typed","result_type":"Layout","selected":"wide","other":"compact","rollout":{"mode":"disabled"}},
         "text":{"mode":"typed","result_type":"string","selected":"hello","other":"bye","rollout":{"mode":"enabled"}},
         "config":{"mode":"typed","result_type":"Settings","selected":{"layout":"wide","retries":3,"help":true},"other":{"layout":"compact","retries":1,"help":false},"rollout":{"mode":"percentage","percentage":50}}
     }})
@@ -20,6 +21,15 @@ fn parse(value: &Value) -> Result<Policy, String> {
 #[test]
 fn typed_results_preserve_rollouts_and_distinguish_type_errors() {
     let p = parse(&document()).unwrap();
+    for (key, kind, name) in [
+        ("text", "string", None),
+        ("layout", "named", Some("Layout")),
+    ] {
+        assert_eq!(
+            p.explain(key, &Context::new()).unwrap().result,
+            p.resolve(key, &Context::new(), kind, name).unwrap()
+        );
+    }
     assert_eq!(
         p.evaluate("old", &Context::new()).unwrap(),
         Decision::Enabled
@@ -42,6 +52,7 @@ fn typed_results_preserve_rollouts_and_distinguish_type_errors() {
     let mut result = p
         .resolve("config", &context, "named", Some("Settings"))
         .unwrap();
+    assert_eq!(p.explain("config", &context).unwrap().result, result);
     assert_eq!(result.named_type.as_deref(), Some("Settings"));
     assert_eq!(
         result.value["help"],
@@ -111,6 +122,10 @@ fn numeric_kinds_are_explicit_and_bounded() {
                 .resolve("text", &Context::new(), "number", None)
                 .unwrap();
             assert_eq!(resolution.kind, kind);
+            assert_eq!(
+                policy.explain("text", &Context::new()).unwrap().result,
+                resolution
+            );
             assert!(
                 policy
                     .resolve(

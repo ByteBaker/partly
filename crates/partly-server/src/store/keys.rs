@@ -3,7 +3,6 @@
 
 use super::{Store, audits::audit, models::SdkKey, secret};
 use crate::ApiError;
-use partly::evaluator::Policy;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -106,7 +105,7 @@ impl Store {
             .transaction()?;
         Self::read_application(&tx, env, app)?;
         let key = Self::insert_key(&tx, actor, env, app, name)?;
-        tx.commit()?;
+        self.policy_reads.commit(tx, true)?;
         Ok(key)
     }
 
@@ -152,36 +151,17 @@ impl Store {
                 json!({"application_id": app}),
             )?;
         }
-        tx.commit()?;
+        self.policy_reads.commit(tx, true)?;
         Ok(())
-    }
-
-    pub fn app_policy(&self, key: &str, env: &str, app: &str) -> Result<Policy, ApiError> {
-        let (_, revision) = Self::authorize_key(self.db()?, key, env, app)?;
-        self.environment(env)?;
-        let mut policy = self.policy(env)?;
-        let mut query = self
-            .db()?
-            .prepare("SELECT flag_key FROM application_flags WHERE application_id = ?1")?;
-        let selected = query
-            .query_map([app], |row| row.get::<_, String>(0))?
-            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-        policy.flags.retain(|key, _| selected.contains(key));
-        policy.schema_version = super::flags::policy_format(&policy.flags);
-        policy.types = super::types::referenced_types(&policy.flags, &policy.types)?;
-        policy.application_id = app.into();
-        policy.revision = u64::try_from(revision)
-            .map_err(|_| ApiError::internal("Invalid application revision"))?;
-        Ok(policy)
     }
 
     pub(super) fn authorize_key(
         db: &Connection,
-        key: &str,
+        digest: &super::app_policy::KeyDigest,
         env: &str,
         app: &str,
     ) -> Result<(String, i64), ApiError> {
-        let hash = format!("{:x}", Sha256::digest(key.as_bytes()));
+        let hash = format!("{digest:x}");
         let (scope_env, scope_app, revoked, revision, id): (
             String,
             String,
@@ -189,12 +169,13 @@ impl Store {
             i64,
             String,
         ) = db
-            .query_row(
+            .prepare_cached(
                 "SELECT a.environment, a.id, k.revoked_at, a.revision, k.id FROM sdk_keys k JOIN \
-            applications a ON a.id = k.application_id WHERE k.key_hash = ?1",
-                [hash],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
+                 applications a ON a.id = k.application_id WHERE k.key_hash = ?1",
+            )?
+            .query_row([hash], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
             .optional()?
             .ok_or_else(ApiError::unauthorized)?;
         if revoked.is_some() {

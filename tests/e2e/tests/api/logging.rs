@@ -9,9 +9,17 @@ use tokio::process::Command;
 fn request_logged(log: &str, level: &str, event: &str, method: &str, route: &str, status: u16) {
     assert!(
         log.lines().any(|line| {
-            [level, event, "method=", method, route, "elapsed_ms="]
-                .iter()
-                .all(|value| line.contains(value))
+            [
+                level,
+                event,
+                "method=",
+                method,
+                route,
+                "elapsed_ms=",
+                "peer=127.0.0.1",
+            ]
+            .iter()
+            .all(|value| line.contains(value))
                 && line.contains(&format!("status={status}"))
         }),
         "Missing {level} {event}: {method} {route} {status}\n{log}"

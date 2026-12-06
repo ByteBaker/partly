@@ -6,7 +6,7 @@
     "sdk/node"
   ],
   "scripts": {
-    "lint": "eslint --config config/eslint.config.mjs . --max-warnings 0 && biome lint --config-path config/biome.jsonc crates/partly-server/dashboard/style.css --error-on-warnings && html-validate --config config/htmlvalidate.mjs 'crates/partly-server/dashboard/*.html'",
+    "lint": "eslint --config config/eslint.config.mjs . --max-warnings 0 && biome lint --config-path config/biome.jsonc crates/partly-server/dashboard/style.css crates/partly-playground/web/style.css --error-on-warnings && html-validate --config config/htmlvalidate.mjs 'crates/partly-server/dashboard/*.html' 'crates/partly-playground/web/*.html'",
     "typecheck": "tsc --project config/tsconfig.json"
   },
   "overrides": {

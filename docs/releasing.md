@@ -1,12 +1,12 @@
 # Preparing a Partly release
 
-GitHub prerelease [v0.0.1](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) contains the original two-platform alpha. Select a new version for another release. The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
+The root Cargo workspace is the release version source. Keep Node metadata, the internal Rust dependency pin, and Go example, contract, and provider requirements aligned; refresh `Cargo.lock` and build every component from the same commit. `tests/test_release_versions.py` enforces this in the default CI suite.
 
 See [publishing each package](publishing.md) for registry setup, commands, and the remaining npm/Go distribution work.
 
 ## Distribution targets
 
-The published v0.0.1 includes a server binary, Go and Node archives, and a regular CPython 3.14 wheel for macOS ARM64 and Linux x86_64. It also includes the platform-independent Rust crate and Python source archive.
+Release artifacts include server binaries, Go and Node archives, Python wheels, a platform-independent Rust crate, and a Python source archive.
 
 The candidate release workflow builds separate `cp312`, `cp313` and `cp314` wheels from the source archive on macOS ARM64, Linux x86_64 and Linux ARM64. It exercises the installed SDK through its contract and the packaged HTTPS server on each runner. Local development and shared CI still use regular CPython 3.14.
 
@@ -17,11 +17,11 @@ The candidate release workflow builds separate `cp312`, `cp313` and `cp314` whee
 | macOS ARM64 ordinary Node and Go installation | The host builds of the combined npm package and local Go module proxy passed the 12 Go and Node contract tests. Consumers loaded the included native libraries. |
 | Native Linux ARM64, Ubuntu, Rust 1.100 and Node.js 24 | The Rust SDK library tests and 19 Node.js tests passed. The static server archive, manylinux wheels, Go distribution and full release checks still need native qualification. |
 
-The prebuilt Linux SDK libraries use glibc. The Linux server uses static musl. The published Linux x86_64 Node.js addon requires glibc 2.34+. Go consumers need cgo and a C compiler. The prebuilt Go and Node packages include their Rust libraries. Windows, Intel macOS, musl Python and free-threaded Python are outside the candidate matrix.
+The prebuilt Linux SDK libraries use glibc. The Linux server uses static musl. The Linux x86_64 Node.js addon requires glibc 2.34+. Go consumers need cgo and a C compiler. The prebuilt Go and Node packages include their Rust libraries. Windows, Intel macOS, musl Python and free-threaded Python are outside the candidate matrix.
 
 Release CI must complete the full matrix on the final commit before the new targets are advertised. The compatibility job covers Rust 1.89, native Go 1.22.12, OpenFeature Go 1.26 and Node.js 22.0.0. The browser suite runs Chromium, Firefox and WebKit. See the [OpenFeature coverage and upstream limits](openfeature.md#coverage-and-limits).
 
-This candidate includes individual accounts, environment permissions, and named result types. The development schema remains v1, with no migration from older POC layouts. Use a fresh database path for an incompatible older database; the server rejects it without modifying it. Upgrade SDKs before assigning typed flags to applications. See [storage and recovery](../crates/partly-server/README.md#setup-and-storage) and [policy compatibility](typed-results.md#policy-compatibility).
+Storage uses one editable V0 schema with no upgrade runner. Incompatible databases are rejected unchanged; use a fresh database path when needed. SDKs must support typed policies before applications use typed flags. See [storage and recovery](../crates/partly-server/README.md#setup-and-storage) and [policy compatibility](typed-results.md#policy-compatibility).
 
 ## Build and verify
 
@@ -31,7 +31,7 @@ All Rust packages share MSRV **1.89.0** from the root `Cargo.toml`. The current 
 
 Use Task as the single command entry point for development and CI. Its named tasks call Cargo and the existing language tools, with explicit ordering and shared commands defined in [Taskfile.yml](../Taskfile.yml).
 
-Install [Task](https://taskfile.dev/docs/installation), Rust 1.100.0 or newer, Go, Node.js, a C compiler, and regular CPython 3.14. CI pins Task 3.53.1. For just the server, Task, Rust, and a C compiler are enough: run `task build:server`.
+For development, install [Task](https://taskfile.dev/docs/installation), Rust 1.100.0 or newer, Go, Node.js, a C compiler, and regular CPython 3.14. CI pins Task 3.53.1. For just the server, Task, Rust, and a C compiler are enough: `task run` builds and starts it. No `task setup` is needed.
 
 Prepare the development checkout once:
 
@@ -52,6 +52,7 @@ This creates `.venv`, installs Python/frontend dependencies, audit tools, action
 | `task audit` | All four vulnerability scans; use `audit:rust`, `audit:python`, `audit:go`, or `audit:node` for one |
 | `task build` | Check sources, then build the server and all four SDKs |
 | `task test` | Build, install the local wheel, prepare Chromium, and run all tests |
+| `task run` | Build and start the server; pass options with `task run -- --port 9090` |
 | `task build:server` | Build only the release server at `target/release/partly` |
 | `task build:python` | Build only the CPython 3.14 wheel in `target/wheels/` |
 | `task build:rust` | Build only the Rust SDK with OpenFeature |

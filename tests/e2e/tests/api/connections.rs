@@ -72,7 +72,7 @@ async fn stalled_connections_expire(stall: Stall, https: bool) -> Result {
     };
     let mut readers = vec![];
     let mut writers = vec![];
-    for _ in 0..64 {
+    for _ in 0..128 {
         let mut stream = connection(&server).await?;
         stream.write_all(&payload).await?;
         let (read, write) = tokio::io::split(stream);

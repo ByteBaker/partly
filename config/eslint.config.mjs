@@ -24,6 +24,10 @@ export default [
     languageOptions: { sourceType: "commonjs" },
   },
   {
+    files: ["crates/partly-playground/web/*.js"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
     files: ["crates/partly-server/dashboard/*.js"],
     rules: { "no-alert": "error" },
     languageOptions: {

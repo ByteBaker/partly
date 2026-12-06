@@ -88,7 +88,7 @@ async fn offline_reset_preserves_data_and_audits_recovery() -> Result {
     assert!(hash.starts_with("$argon2id$") && !hash.contains(password.trim()));
     assert_eq!(
         database.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
-        1
+        0
     );
     drop(database);
     server.start().await?;

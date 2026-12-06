@@ -1,7 +1,7 @@
 -- Copyright 2026 ByteBaker
 -- SPDX-License-Identifier: Apache-2.0
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 0;
 CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,

@@ -32,6 +32,15 @@ pub(crate) fn router() -> Router<App> {
             }),
         )
         .route(
+            "/tools.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../dashboard/tools.js"),
+                )
+            }),
+        )
+        .route(
             "/types.js",
             get(|| async {
                 (

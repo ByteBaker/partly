@@ -119,6 +119,16 @@ async fn users_dashboard_and_read_only_access() -> Result {
         expect(page.get_by_label("Rollout mode for new_checkout", true))
             .to_be_disabled()
             .await?;
+        page.get_by_role(Button, named("Try context"))
+            .click(None)
+            .await?;
+        page.get_by_role(Button, named("Evaluate"))
+            .click(None)
+            .await?;
+        expect(page.locator(".simulation-result"))
+            .to_contain_text("true")
+            .await?;
+        page.keyboard().press("Escape", None).await?;
         page.get_by_label("Environment", true).click(None).await?;
         texts(
             page.locator("#dropdown-options")
@@ -137,6 +147,16 @@ async fn users_dashboard_and_read_only_access() -> Result {
         expect(page.get_by_role(Button, named("Create app")))
             .to_be_hidden()
             .await?;
+        page.get_by_role(Button, named("Configuration"))
+            .click(None)
+            .await?;
+        expect(page.get_by_role(Button, named("Export JSON")))
+            .to_be_visible()
+            .await?;
+        expect(page.get_by_label("Import configuration file", true))
+            .to_have_count(0)
+            .await?;
+        page.keyboard().press("Escape", None).await?;
         assert!(!page.content().await?.contains(text(&key["secret"])));
         page.get_by_role(Tab, named("Feature flags"))
             .focus()

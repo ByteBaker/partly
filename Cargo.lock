@@ -1723,6 +1723,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "partly-playground"
+version = "0.0.1"
+dependencies = [
+ "partly-rust",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "partly-python"
 version = "0.0.1"
 dependencies = [

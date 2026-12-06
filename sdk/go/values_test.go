@@ -19,6 +19,10 @@ func TestTypedGettersPreserveNumericKindsAndOwnedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &Client{policy: snapshot, closed: true}
+	why, err := client.Explain("record", nil)
+	if err != nil || why.Result.NamedType != "Settings" || why.Result.Value.(map[string]any)["count"] != int64(3) {
+		t.Fatalf("closed client explanation: %#v %v", why, err)
+	}
 	if value, err := client.EvaluateInteger("integer", nil); err != nil || value != 3 {
 		t.Fatalf("%v %v", value, err)
 	}

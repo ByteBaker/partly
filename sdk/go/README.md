@@ -19,7 +19,7 @@ The archive includes its Rust library under `native/`; consumers do not need Rus
 
 Go 1.22 is the compatibility minimum. Use a supported Go release with current security patches for production; CI builds and scans with Go 1.27.4.
 
-The next release workflow also tests versioned native and OpenFeature modules from a local Go proxy. This candidate path supplies the static libraries without a local replacement. See the [Go installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
+The release workflow also tests versioned native and OpenFeature modules from a local Go proxy. This path supplies the static libraries without a local replacement. See the [Go installation rehearsal](https://github.com/ByteBaker/partly/blob/main/docs/publishing.md#node-and-go-installation-rehearsal).
 
 ## Build from source
 
@@ -75,6 +75,10 @@ A confirmed revoked-key response clears policy and ETag, stops polling, and make
 The optional `github.com/ByteBaker/partly/sdk/go/openfeature` module requires Go 1.26+; the native SDK still supports Go 1.22+. Initialize the native client once, then register `openfeature.New(client)` with the official OpenFeature SDK. Registration makes no network requests; evaluations use the same local policy.
 
 OpenFeature returns your fallback together with an error when evaluation fails. Keep the native client for refresh and close it at shutdown. See the [integration guide](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#go) and [tested compatibility](https://github.com/ByteBaker/partly/blob/main/docs/openfeature.md#coverage-and-limits).
+
+## Explain a flag decision
+
+Call `client.Explain("checkout", map[string]any{"id": "user-123"})` on the initialized native client. This Partly diagnostic evaluates the same policy locally without recording usage. Read `Result` and `Rollout` on the returned explanation and handle the returned error. The result contains the value, type and variant. Percentage rollouts show the bucket and threshold. Custom rules show which groups and conditions matched, in dashboard order. Each condition includes its configured operand as exact JSON text. Input context values stay private. Unknown flags, unavailable policies and invalid context produce the usual SDK errors.
 
 ## Start during an outage
 

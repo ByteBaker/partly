@@ -1,0 +1,497 @@
+{
+  "date": "2026-12-06",
+  "host_and_peer_binaries": "2026-12-06-optimized.json",
+  "application_working_set": {
+    "inputs": {
+      "products": [
+        "Partly"
+      ],
+      "snapshot_flags": 100,
+      "assigned_to_every_app": true,
+      "active_apps": [
+        1,
+        32,
+        33
+      ],
+      "api_keys": "One separately issued and scoped key per application. No secrets recorded.",
+      "driver": "CPython http.client.HTTPConnection, one persistent HTTP/1.1 connection per case",
+      "preflight": "Create 33 applications before timing. Start a new server for each case. Fetch each full policy in order, check application ID and all 100 flag values, retain its ETag.",
+      "request": "Sequential GET /api/policy using the next app in round-robin order with its key and ETag. Require exactly HTTP 304, the same ETag, and no body.",
+      "trial_order": [
+        [
+          1,
+          32,
+          33
+        ],
+        [
+          32,
+          33,
+          1
+        ],
+        [
+          33,
+          1,
+          32
+        ]
+      ],
+      "requests_per_trial": 6336,
+      "deadline_seconds": 2,
+      "duration": "From the first request until completion of all validated responses. Per-request latency includes request construction, complete read and response checks. Connection establishment is outside timing.",
+      "server_cpu": "User and system CPU time of server and live descendants across the request loop.",
+      "ignored_probe_sha256": "18b802a5c8698e615dbfc16d7ff7fef6edb8ab974c5c83759037bc9a012383ca"
+    },
+    "results": {
+      "original": {
+        "binary_sha256": "6a56acb973f8a52b5e4df715bfaaabd9d6b99bbd0b5f7123a135c185b6b4bf1e",
+        "flags_per_app": 100,
+        "concurrency": 1,
+        "trials": [
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.8531607500044629,
+            "server_cpu_seconds": 0.522702013
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.8400096669793129,
+            "server_cpu_seconds": 0.515542141
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.8425675000762567,
+            "server_cpu_seconds": 0.5255159090000001
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.850978208007291,
+            "server_cpu_seconds": 0.526773037
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.8447318749967963,
+            "server_cpu_seconds": 0.523371666
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.8389057500753552,
+            "server_cpu_seconds": 0.5181568440000001
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.8452901670243591,
+            "server_cpu_seconds": 0.526927004
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.8533966250251979,
+            "server_cpu_seconds": 0.529980414
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.8445505419513211,
+            "server_cpu_seconds": 0.518857714
+          }
+        ],
+        "cases": [
+          {
+            "applications": 1,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 7467.4,
+            "p50_ms": 0.131,
+            "p95_ms": 0.156,
+            "server_cpu_ms_per_1000": 82.64
+          },
+          {
+            "applications": 32,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 7496.6,
+            "p50_ms": 0.131,
+            "p95_ms": 0.155,
+            "server_cpu_ms_per_1000": 82.13
+          },
+          {
+            "applications": 33,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 7505.4,
+            "p50_ms": 0.131,
+            "p95_ms": 0.153,
+            "server_cpu_ms_per_1000": 82.9
+          }
+        ]
+      },
+      "oldest_first": {
+        "binary_sha256": "610a452a0d7fc010fd42bb12cab2bcae1c9a14d1728ca03423ecfdf73f958082",
+        "flags_per_app": 100,
+        "concurrency": 1,
+        "trials": [
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.456118542002514,
+            "server_cpu_seconds": 0.12120149699999999
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.45954024989623576,
+            "server_cpu_seconds": 0.131419705
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.8679104159818962,
+            "server_cpu_seconds": 0.5405936410000001
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.45370929199270904,
+            "server_cpu_seconds": 0.127424256
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.9111748330760747,
+            "server_cpu_seconds": 0.5751310230000001
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.5245597920147702,
+            "server_cpu_seconds": 0.11871987199999999
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.9394163750112057,
+            "server_cpu_seconds": 0.585330822
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.6097273329505697,
+            "server_cpu_seconds": 0.16054233099999998
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.4852339159697294,
+            "server_cpu_seconds": 0.133682455
+          }
+        ],
+        "cases": [
+          {
+            "applications": 1,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 11951.7,
+            "p50_ms": 0.07,
+            "p95_ms": 0.111,
+            "server_cpu_ms_per_1000": 21.07
+          },
+          {
+            "applications": 32,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 13591.9,
+            "p50_ms": 0.071,
+            "p95_ms": 0.092,
+            "server_cpu_ms_per_1000": 20.65
+          },
+          {
+            "applications": 33,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 6992.1,
+            "p50_ms": 0.136,
+            "p95_ms": 0.186,
+            "server_cpu_ms_per_1000": 89.49
+          }
+        ]
+      },
+      "random": {
+        "binary_sha256": "5ae3a61b5a830de17db8690ca5f28f888a26f850a11b47e5d58e27814d56691f",
+        "flags_per_app": 100,
+        "concurrency": 1,
+        "trials": [
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.46940595796331763,
+            "server_cpu_seconds": 0.13060491800000001
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.5095253330655396,
+            "server_cpu_seconds": 0.14266975299999998
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.5100538750411943,
+            "server_cpu_seconds": 0.16828041800000001
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.480006166966632,
+            "server_cpu_seconds": 0.130561211
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.4867971669882536,
+            "server_cpu_seconds": 0.161457914
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.4535716249374673,
+            "server_cpu_seconds": 0.12744662699999998
+          },
+          {
+            "applications": 33,
+            "requests": 6336,
+            "seconds": 0.48886470892466605,
+            "server_cpu_seconds": 0.158366789
+          },
+          {
+            "applications": 1,
+            "requests": 6336,
+            "seconds": 0.4522878749994561,
+            "server_cpu_seconds": 0.128178251
+          },
+          {
+            "applications": 32,
+            "requests": 6336,
+            "seconds": 0.45945570804178715,
+            "server_cpu_seconds": 0.132167374
+          }
+        ],
+        "cases": [
+          {
+            "applications": 1,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 13821.3,
+            "p50_ms": 0.07,
+            "p95_ms": 0.088,
+            "server_cpu_ms_per_1000": 20.32
+          },
+          {
+            "applications": 32,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 13118.1,
+            "p50_ms": 0.071,
+            "p95_ms": 0.1,
+            "server_cpu_ms_per_1000": 21.33
+          },
+          {
+            "applications": 33,
+            "verified_304s": 19008,
+            "successful_reads_per_second": 12793.8,
+            "p50_ms": 0.071,
+            "p95_ms": 0.136,
+            "server_cpu_ms_per_1000": 25.68
+          }
+        ]
+      }
+    }
+  },
+  "unchanged_read_generator_layout": {
+    "inputs": {
+      "products": [
+        "Partly",
+        "Flipt",
+        "GO Feature Flag"
+      ],
+      "fixture": "Same complete 100-flag policy, authentication and native endpoints as the canonical run.",
+      "go_load_generator": "tests/benchmarks/load.go",
+      "go_driver_source_sha256": "b145d52998c7edf8410dfe7c4f7312a34b9d655c0c72e0dd2feb8f08e20c849f",
+      "drivers_and_readers": [
+        [
+          1,
+          32
+        ],
+        [
+          2,
+          16
+        ]
+      ],
+      "requests_per_layout_per_trial": 16384,
+      "trials": 3,
+      "schedule": "Rotate product order in each trial. Use a freshly initialized server per product and trial. Run one process then two in rounds one and three, reverse that order in round two. Feed the same valid ETag to every worker. Each process gets an equal number of requests.",
+      "duration": "Wall time immediately before giving the already-launched drivers their input until all have exited, including JSON output. Throughput uses successes divided by total elapsed time. p95 is the median of three trial-level nearest-rank percentiles.",
+      "response": "Each attempt must return 304 with a zero-length body.",
+      "ignored_probe_sha256": "971a2a7dd04916e65a9cac0985e9e592a6516b5e7b9978616e20766635537759"
+    },
+    "results": {
+      "cases": [
+        {
+          "product": "Partly",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.2714662079233676,
+          "ms95": 1.097167
+        },
+        {
+          "product": "Partly",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.1696032090112567,
+          "ms95": 0.697167
+        },
+        {
+          "product": "Flipt",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.2812985829077661,
+          "ms95": 1.074875
+        },
+        {
+          "product": "Flipt",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.271251792088151,
+          "ms95": 1.078875
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.4281889999983832,
+          "ms95": 1.578875
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.3226545409997925,
+          "ms95": 1.524042
+        },
+        {
+          "product": "Flipt",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.22094145906157792,
+          "ms95": 0.898
+        },
+        {
+          "product": "Flipt",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.27203399990685284,
+          "ms95": 1.013375
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.37841541692614555,
+          "ms95": 1.591334
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.42193770804442465,
+          "ms95": 1.725625
+        },
+        {
+          "product": "Partly",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.16811541700735688,
+          "ms95": 0.714875
+        },
+        {
+          "product": "Partly",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.2737569169839844,
+          "ms95": 1.017875
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.4207447909284383,
+          "ms95": 1.5522909999999999
+        },
+        {
+          "product": "GO Feature Flag",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.3235629160190001,
+          "ms95": 1.389
+        },
+        {
+          "product": "Partly",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.26872920896857977,
+          "ms95": 0.9715
+        },
+        {
+          "product": "Partly",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.17382029094733298,
+          "ms95": 0.7230420000000001
+        },
+        {
+          "product": "Flipt",
+          "drivers": 1,
+          "n": 16384,
+          "elapsed": 0.27025958290323615,
+          "ms95": 1.084792
+        },
+        {
+          "product": "Flipt",
+          "drivers": 2,
+          "n": 16384,
+          "elapsed": 0.2702010840876028,
+          "ms95": 0.9806670000000001
+        }
+      ],
+      "summary": {
+        "Partly": {
+          "1": {
+            "successful_reads_per_second": 60387,
+            "median_trial_p95_ms": 1.018
+          },
+          "2": {
+            "successful_reads_per_second": 96087,
+            "median_trial_p95_ms": 0.715
+          }
+        },
+        "Flipt": {
+          "1": {
+            "successful_reads_per_second": 59680,
+            "median_trial_p95_ms": 1.075
+          },
+          "2": {
+            "successful_reads_per_second": 64471,
+            "median_trial_p95_ms": 0.981
+          }
+        },
+        "GO Feature Flag": {
+          "1": {
+            "successful_reads_per_second": 38676,
+            "median_trial_p95_ms": 1.579
+          },
+          "2": {
+            "successful_reads_per_second": 47970,
+            "median_trial_p95_ms": 1.524
+          }
+        }
+      }
+    }
+  }
+}

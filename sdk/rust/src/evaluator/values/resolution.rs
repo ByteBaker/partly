@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{Resolution, TypeDefinition, validation::kind};
-use crate::evaluator::{Context, EvaluationError, Flag, Policy};
+use crate::evaluator::{Context, EvaluationError, Explanation, Flag, Policy, RolloutExplanation};
 use serde_json::{Number, Value};
 
 impl Policy {
@@ -13,6 +13,23 @@ impl Policy {
         context: &Context,
         expected: &str,
         expected_name: Option<&str>,
+    ) -> Result<Resolution, EvaluationError> {
+        self.resolve_inner(key, context, Some((expected, expected_name)), None)
+    }
+
+    /// Resolve with the configured type and explain every rule without recording the input values.
+    pub fn explain(&self, key: &str, context: &Context) -> Result<Explanation, EvaluationError> {
+        let mut rollout = RolloutExplanation::Enabled;
+        let result = self.resolve_inner(key, context, None, Some(&mut rollout))?;
+        Ok(Explanation { result, rollout })
+    }
+
+    fn resolve_inner(
+        &self,
+        key: &str,
+        context: &Context,
+        getter: Option<(&str, Option<&str>)>,
+        trace: Option<&mut RolloutExplanation>,
     ) -> Result<Resolution, EvaluationError> {
         let flag = self
             .flags
@@ -25,28 +42,30 @@ impl Policy {
             ),
             _ => ("boolean", None),
         };
-        if expected == "named" {
-            if name.is_none() || name != expected_name {
-                return Err(EvaluationError::NamedType {
+        if let Some((expected, expected_name)) = getter {
+            if expected == "named" {
+                if name.is_none() || name != expected_name {
+                    return Err(EvaluationError::NamedType {
+                        flag_key: key.into(),
+                        expected_type: expected_name.unwrap_or("").into(),
+                        actual_type: name.unwrap_or(actual).into(),
+                    });
+                }
+            } else if expected != actual
+                && !(expected == "number" && matches!(actual, "integer" | "float"))
+            {
+                return Err(EvaluationError::ResultType {
                     flag_key: key.into(),
-                    expected_type: expected_name.unwrap_or("").into(),
-                    actual_type: name.unwrap_or(actual).into(),
+                    expected_type: expected.into(),
+                    actual_type: actual.into(),
                 });
             }
-        } else if expected != actual
-            && !(expected == "number" && matches!(actual, "integer" | "float"))
-        {
-            return Err(EvaluationError::ResultType {
-                flag_key: key.into(),
-                expected_type: expected.into(),
-                actual_type: actual.into(),
-            });
         }
         let rollout = match flag {
             Flag::Typed { rollout, .. } => rollout.as_ref(),
             _ => flag,
         };
-        let selected = rollout.select(key, context)?;
+        let selected = rollout.select(key, context, trace)?;
         let value = match flag {
             Flag::Typed {
                 selected: yes,

@@ -1,0 +1,15 @@
+{{! Copyright 2026 ByteBaker }}
+{{! SPDX-License-Identifier: Apache-2.0 }}
+Partly Playground third-party notices for wasm32-unknown-unknown.
+Generated with cargo-about 0.9.2. See RUST_STDLIB_NOTICES.html for the Rust standard library.
+
+{{#each licenses}}
+======================================================================
+{{{name}}} ({{{id}}})
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}} {{crate.repository}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

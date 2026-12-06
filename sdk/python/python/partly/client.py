@@ -27,7 +27,7 @@ from ._native import (
     PolicyCache,
     Snapshot,
 )
-from .values import Context, Record, Resolution
+from .values import Context, Explanation, Record, Resolution
 
 logger = logging.getLogger("partly")
 
@@ -263,7 +263,12 @@ class Client:
             return {"value": value, "kind": "boolean", "variant": "enabled" if value else "disabled"}
         return cast(Resolution, json.loads(snapshot.resolve(flag_key, {} if context is None else context, kind, expected_type)))
 
-    def _evaluation_snapshot(self, flag_key: str) -> Snapshot:
+    def explain(self, flag_key: str, *, context: Context | None = None) -> Explanation:
+        """Explain a local evaluation without recording usage or returning input context values."""
+        snapshot = self._evaluation_snapshot(flag_key, report_usage=False)
+        return cast(Explanation, json.loads(snapshot.explain(flag_key, {} if context is None else context)))
+
+    def _evaluation_snapshot(self, flag_key: str, *, report_usage: bool = True) -> Snapshot:
         if self._revoked:
             raise KeyRevokedError("API Key revoked; build a new client with a valid key")
         snapshot = self._snapshot
@@ -271,7 +276,8 @@ class Client:
             raise PolicyNotReadyError("No policy loaded; await client.init()")
         if not isinstance(flag_key, str):
             raise TypeError("flag_key must be a string")
-        self._record_usage(flag_key, snapshot)
+        if report_usage:
+            self._record_usage(flag_key, snapshot)
         return snapshot
 
     def evaluate_string(self, flag_key: str, *, context: Context | None = None) -> str:

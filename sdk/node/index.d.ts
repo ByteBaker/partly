@@ -17,6 +17,13 @@ export class ContextTypeError extends InvalidContextError {
 export class ResultTypeError extends PartlyError { flag_key: string; expected_type: string; actual_type: string }
 export class NamedTypeError extends ResultTypeError {}
 export interface Resolution { value: string | number | boolean | Context; kind: string; variant: string; named_type?: string }
+export interface ConditionExplanation { k: string; op: string; expected: string; matched: boolean }
+export interface GroupExplanation { matched: boolean; conditions: ConditionExplanation[] }
+export type RolloutExplanation =
+  | { mode: "enabled" | "disabled" }
+  | { mode: "percentage"; bucket: number; threshold: number }
+  | { mode: "custom"; action: "enable" | "disable"; groups: GroupExplanation[] };
+export interface Explanation { result: Resolution; rollout: RolloutExplanation }
 export class PolicyNotReadyError extends PartlyError {}
 export class AuthenticationError extends PartlyError {}
 export class KeyRevokedError extends AuthenticationError {}
@@ -43,6 +50,7 @@ export class Client {
   readonly lastRefreshError: PartlyError | null;
   init(): Promise<void>;
   refresh(): Promise<boolean>;
+  explain(flag: string, context?: Context): Explanation;
   evaluate(flag: string, context?: Context): Decision;
   resolve(flag: string, kind: string, context?: Context, expectedType?: string | null): Resolution;
   evaluateString(flag: string, context?: Context): string;

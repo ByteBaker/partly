@@ -366,6 +366,23 @@ dialog::backdrop { background: rgb(19 32 52 / 38%); }
 
 .docs-options { max-width: 220px; margin-bottom: 16px; }
 .type-card > .action-notice { top: -8px; bottom: auto; left: auto; right: 16px; padding: 2px 7px; border: 1px solid var(--border); background: var(--surface); }
-#create-type > .action-notice { bottom: calc(100% + 6px); left: auto; right: 0; padding: 3px 7px; border: 1px solid var(--border); background: var(--surface); }
+#create-type > .action-notice, #configuration > .action-notice { bottom: calc(100% + 6px); left: auto; right: 0; padding: 3px 7px; border: 1px solid var(--border); background: var(--surface); }
 
-.result-input textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--control); border-radius: 3px; padding: 7px 10px; }
+.result-input textarea, .tool-dialog textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--control); border-radius: 3px; padding: 7px 10px; }
+
+.apps-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.apps-tools .usage-help { margin: 0; }
+.tool-dialog[open] { display: flex; flex-direction: column; }
+.tool-dialog .dialog-content { overflow: auto; min-height: 0; }
+.tool-dialog .dialog-actions { flex: none; }
+.tool-dialog .dialog-content, .simulation-result:not(:empty), .config-changes:not(:empty), .config-change { display: grid; gap: 12px; }
+.tool-dialog .dialog-content > button { justify-self: start; }
+.tool-dialog .dialog-content > label { max-width: none; }
+.tool-dialog .notice.error { margin: 0 24px 12px; }
+.config-change { padding-top: 16px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.simulation-result { overflow-wrap: anywhere; }
+.simulation-result > h3:not(:first-child) { margin-top: 8px; }
+@media (width <= 640px) {
+  .flag-heading .row-actions { display: grid; grid-template-columns: auto auto; }
+  .flag-heading .row-actions > :first-child { grid-column: 1 / -1; }
+}

@@ -4,7 +4,7 @@ Use Partly through the official OpenFeature SDK for Python, Rust, Go, or Node.js
 
 OpenFeature defines the application and provider interfaces, not a policy download format. The server keeps its current JSON policy; the provider maps OpenFeature context into the shared Rust evaluator. Adopting the provider does not change your flags or percentage assignments.
 
-Build the native client with its URL, environment, application ID, and API Key as shown in the [SDK guides](../README.md#connect-an-application). Initialize it **once at application startup**, then register the provider. Keep both clients in application state. Request handlers only evaluate flags; the native client handles polling and manual refresh. The runnable quickstarts and dashboard use OpenFeature by default. They check errors before using a result, so the required fallback does not silently hide an unknown flag or invalid context. Native APIs remain available.
+Build the native client with its URL, environment, application ID, and API Key as shown in the [SDK guides](../README.md#sdks). Initialize it **once at application startup**, then register the provider. Keep both clients in application state. Request handlers only evaluate flags; the native client handles polling and manual refresh. The runnable quickstarts and dashboard use OpenFeature by default. They check errors before using a result, so the required fallback does not silently hide an unknown flag or invalid context. Native APIs remain available.
 
 ## Evaluation contract
 
@@ -29,7 +29,7 @@ These complete examples are also served in the dashboard. Each initializes once,
 | Go | `github.com/ByteBaker/partly/sdk/go/openfeature`; Go 1.26+ | [main.go](../examples/go/main.go) |
 | Node.js / TypeScript | `partly-sdk` and `@openfeature/server-sdk` | [quickstart.js](../examples/node/quickstart.js) |
 
-Public package hosting is still pending. Use the [SDK guides](../README.md#connect-an-application) for local builds and release archives.
+Public package hosting is still pending. Use the [SDK guides](../README.md#sdks) for local builds and release archives.
 
 ## Python
 

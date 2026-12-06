@@ -32,6 +32,8 @@ impl Snapshot {
             context: Context,
             kind: Option<String>,
             expected_type: Option<String>,
+            #[serde(default)]
+            explain: bool,
         }
         let invalid = || {
             json!({"error": "invalid_context", "message": "Supply a flat context with supported numbers"}).to_string()
@@ -42,7 +44,11 @@ impl Snapshot {
         let Ok(request) = serde_json::from_slice::<Request>(bytes) else {
             return invalid();
         };
-        let result = if let Some(kind) = request.kind {
+        let result = if request.explain {
+            self.0
+                .explain(&request.flag, &request.context)
+                .map(|result| serde_json::to_value(result).unwrap())
+        } else if let Some(kind) = request.kind {
             self.0
                 .resolve(
                     &request.flag,

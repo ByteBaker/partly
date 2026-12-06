@@ -1,6 +1,6 @@
 # Publishing Partly
 
-The original [v0.0.1 release](https://github.com/ByteBaker/partly/releases/tag/v0.0.1) already contains the binary and SDK archives. When rehearsing registry promotion of that release, skip steps 4 and 5 and select its existing tag. For a later release, use its new version and tag in every step. Select **main** for each workflow, and wait for each required check to pass. Public uploads require owner approval.
+Use the workspace version and its `v`-prefixed tag throughout. Select **main** for each workflow, and wait for every required check to pass. GitHub release assets are the source for registry promotion. Public uploads require owner approval.
 
 1. **Create the GitHub environments.** Open [repository environments](https://github.com/ByteBaker/partly/settings/environments) and create `release`, `testpypi`, `pypi`, `crates-staging`, and `crates-io`. For each, allow deployments from `main` only, require `ByteBaker` as reviewer, allow self-review, and disable administrator bypass. Keep `main` and `v*` tags protected against unreviewed changes, deletion, and force updates; see [repository protections](releasing.md#ci-security-and-approvals).
 
@@ -14,7 +14,7 @@ The original [v0.0.1 release](https://github.com/ByteBaker/partly/releases/tag/v
 
 4. **Build the GitHub release.** Open [Release artifacts](https://github.com/ByteBaker/partly/actions/workflows/release-checks.yml) → **Run workflow**. Enable **create_draft**. It runs all checks and builds the release matrix before asking you to approve the `release` environment. Review the commit, approve it, and wait for the run to finish. This creates a draft; it is not public yet.
 
-5. **Publish the GitHub release.** Open [Releases](https://github.com/ByteBaker/partly/releases), edit the draft for the new version, and review its notes and attached files. Include the known alpha limits and keep **Set as a pre-release** enabled. Click **Publish release**. The attached packages are the source for all following uploads; do not replace them or move the tag.
+5. **Publish the GitHub release.** Open [Releases](https://github.com/ByteBaker/partly/releases), edit the draft for the selected version, and review its notes and attached files. Include the known alpha limits and keep **Set as a pre-release** enabled. Click **Publish release**. The attached packages are the source for all following uploads; keep them and the tag fixed during registry promotion.
 
 6. **Test Python publishing.** Open [Promote Python package](https://github.com/ByteBaker/partly/actions/workflows/publish-python.yml). Run with **registry = testpypi**, **publish = off**. After it passes, run again with **publish = on** and approve `testpypi`. Wait for the upload and Linux/macOS installation tests to pass.
 
@@ -32,7 +32,7 @@ The original [v0.0.1 release](https://github.com/ByteBaker/partly/releases/tag/v
 
 ## Node and Go installation rehearsal
 
-The v0.0.1 release uses platform-specific archives. The next release workflow keeps those archives and assembles one npm tarball with all three native addons and a local Go module proxy with the native libraries. Both remain candidates until their native consumer jobs pass. The workflow uploads neither package to a registry.
+The release workflow builds platform-specific archives, one npm tarball with all three native addons, and a local Go module proxy with the native libraries. Both combined packages require passing native consumer jobs. The workflow uploads neither package to a registry.
 
 From the directory with the verified assets, install the Node tarball in a fresh npm project with `npm install /absolute/path/to/partly-sdk-VERSION.tgz`. npm loads the matching addon on a supported OS and architecture. npm checks the OS and CPU independently, so it can install this tarball on Intel macOS even though importing the SDK there fails. Consumer projects can install `@openfeature/server-sdk` to use the provider.
 
@@ -47,4 +47,8 @@ go get github.com/ByteBaker/partly/sdk/go/openfeature@vVERSION
 
 Verify the archive against the release checksums before extracting it. Go records module hashes in the consumer's `go.sum`. The second module requires Go 1.26+ and the native module requires cgo and a C compiler. The application needs no local module replacement or Rust compiler. A direct source-repository tag cannot supply these generated native libraries. Public Go distribution still requires deciding how to serve the exact qualified module bytes. npm publication still requires owner approval and a registry promotion workflow.
 
-Use a new version for fixes. An uploaded package version is immutable.
+Use a new version for fixes to registry packages. [PyPI filenames cannot be reused](https://docs.pypi.org/publishing/troubleshooting/), and [crates.io versions cannot be overwritten](https://doc.rust-lang.org/cargo/reference/publishing.html).
+
+## Replacing a GitHub-only prerelease
+
+Before registry promotion, a mutable GitHub prerelease can be recreated with the same version. Build and verify the replacement first, then remove the release and tag and rerun the release workflow on the intended commit. Do not reuse a tag from an [immutable release](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases); GitHub forbids it even after deletion. Existing downloads and cached Git tags do not update automatically.

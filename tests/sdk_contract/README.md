@@ -53,6 +53,7 @@ Drivers read one JSON command per line from stdin and write one JSON result per 
 | `build` | `url`, `key`, `environment`, `application_id`, `interval`, `timeout`, optional `ca_bundle` and `cache_dir`. Times are in seconds. | `{"ok": true}` |
 | `init` | None | `{"ok": true}` |
 | `evaluate` | `flag`, `context` | `{"decision": "enabled"}` or `{"decision": "disabled"}` |
+| `explain` (native SDKs) | `flag`, `context` | Resolved `result` and the `rollout` details used to choose it. |
 | `refresh` | None | `{"updated": true}` or `{"updated": false}` |
 | `close` | None | `{"ok": true}` |
 

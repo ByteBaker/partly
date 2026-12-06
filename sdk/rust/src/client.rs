@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::{
-    Context, Decision, Error, Resolution,
+    Context, Decision, Error, Explanation, Resolution,
     models::{Client, ClientBuilder, Inner},
 };
 use reqwest::{Certificate, redirect};
@@ -149,12 +149,19 @@ impl Client {
         &self,
         key: &str,
     ) -> Result<Arc<crate::evaluator::Policy>, Error> {
+        self.policy_snapshot(Some(key))
+    }
+
+    fn policy_snapshot(
+        &self,
+        usage_key: Option<&str>,
+    ) -> Result<Arc<crate::evaluator::Policy>, Error> {
         let accepted = self.inner.accepted.read().unwrap();
         if self.inner.revoked.load(Ordering::Acquire) {
             return Err(Error::KeyRevoked);
         }
         let policy = Arc::clone(&accepted.as_ref().ok_or(Error::PolicyNotReady)?.policy);
-        if policy.flags.contains_key(key) {
+        if let Some(key) = usage_key.filter(|key| policy.flags.contains_key(*key)) {
             self.inner.record_usage(key);
         }
         drop(accepted);
@@ -175,14 +182,14 @@ impl Client {
         *self.inner.last_confirmed_at.lock().unwrap()
     }
 
+    /// Explain a decision from the accepted policy without recording usage.
+    pub fn explain(&self, key: &str, context: &Context) -> Result<Explanation, Error> {
+        Ok(self.policy_snapshot(None)?.explain(key, context)?)
+    }
+
     /// Query the accepted policy without evaluating context. Unavailable policies return an error.
     pub fn has_flag(&self, key: &str) -> Result<bool, Error> {
-        let accepted = self.inner.accepted.read().unwrap();
-        if self.inner.revoked.load(Ordering::Acquire) {
-            return Err(Error::KeyRevoked);
-        }
-        let policy = &accepted.as_ref().ok_or(Error::PolicyNotReady)?.policy;
-        Ok(policy.flags.contains_key(key))
+        Ok(self.policy_snapshot(None)?.flags.contains_key(key))
     }
 
     pub async fn close(&self) -> Result<(), Error> {
